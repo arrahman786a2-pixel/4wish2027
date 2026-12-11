@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="4wish2027 — Black Hole 4 Challenge">
+  <defs>
+    <!-- Pearl-white to cool sky-mist background gradient -->
+    <linearGradient id="skyBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7F9FC" />
+      <stop offset="52%" stop-color="#EEF3FA" />
+      <stop offset="100%" stop-color="#E4ECF7" />
+    </linearGradient>
+
+    <!-- Soft ambient champagne & ice-sky glow orbs -->
+    <radialGradient id="goldOrb" cx="82%" cy="18%" r="42%">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#FDE68A" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="skyOrb" cx="18%" cy="84%" r="46%">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Champagne-gold bubble fill & rim -->
+    <radialGradient id="goldBubbleFill" cx="32%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.82" />
+      <stop offset="55%" stop-color="#FFFBEB" stop-opacity="0.48" />
+      <stop offset="86%" stop-color="#FDE68A" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#F5C96B" stop-opacity="0.42" />
+    </radialGradient>
+    <linearGradient id="goldBubbleRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98" />
+      <stop offset="45%" stop-color="#EAB308" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#CA8A04" stop-opacity="0.72" />
+    </linearGradient>
+
+    <!-- Ice-sky bubble fill & rim -->
+    <radialGradient id="skyBubbleFill" cx="32%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.82" />
+      <stop offset="55%" stop-color="#F0F9FF" stop-opacity="0.44" />
+      <stop offset="86%" stop-color="#BAE6FD" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#93C5FD" stop-opacity="0.38" />
+    </radialGradient>
+    <linearGradient id="skyBubbleRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98" />
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.64" />
+    </linearGradient>
+
+    <!-- Frosted champagne pill button gradient -->
+    <linearGradient id="champagnePill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF6E0" />
+      <stop offset="100%" stop-color="#FDE8B9" />
+    </linearGradient>
+
+    <!-- Soft diffused drop shadow for frosted center card -->
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="128%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#0F172A" flood-opacity="0.09" />
+    </filter>
+    <filter id="bubbleShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.08" />
+    </filter>
+  </defs>
+
+  <!-- Base Airy Sky Canvas -->
+  <rect width="1200" height="630" fill="url(#skyBg)" />
+  <rect width="1200" height="630" fill="url(#goldOrb)" />
+  <rect width="1200" height="630" fill="url(#skyOrb)" />
+
+  <!-- Subtle Geometric Orbital Rings (Black Hole 4 motif) -->
+  <g fill="none" stroke="#D9A541" stroke-opacity="0.16">
+    <circle cx="600" cy="315" r="240" stroke-width="1.2" />
+    <circle cx="600" cy="315" r="325" stroke-width="1" stroke-dasharray="6 8" />
+    <circle cx="600" cy="315" r="410" stroke-width="1" />
+  </g>
+
+  <!-- Floating Compact Glass Bubbles (Left Side) -->
+  <g filter="url(#bubbleShadow)">
+    <circle cx="145" cy="148" r="56" fill="url(#goldBubbleFill)" stroke="url(#goldBubbleRim)" stroke-width="2" />
+    <ellipse cx="126" cy="126" rx="14" ry="6" transform="rotate(-38 126 126)" fill="#FFFFFF" fill-opacity="0.88" />
+    <text x="145" y="146" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="500" fill="#1A1D24">Happy 2027</text>
+    <text x="145" y="164" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#525B6B">Sophia</text>
+
+    <circle cx="110" cy="430" r="64" fill="url(#skyBubbleFill)" stroke="url(#skyBubbleRim)" stroke-width="2" />
+    <ellipse cx="88" cy="405" rx="16" ry="7" transform="rotate(-38 88 405)" fill="#FFFFFF" fill-opacity="0.88" />
+    <text x="110" y="427" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="500" fill="#1A1D24">World Trip</text>
+    <text x="110" y="447" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#525B6B">Liam</text>
+
+    <circle cx="222" cy="530" r="40" fill="url(#goldBubbleFill)" stroke="url(#goldBubbleRim)" stroke-width="1.6" />
+    <ellipse cx="209" cy="515" rx="10" ry="4.5" transform="rotate(-38 209 515)" fill="#FFFFFF" fill-opacity="0.86" />
+    <text x="222" y="534" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="500" fill="#1A1D24">Peace</text>
+  </g>
+
+  <!-- Floating Compact Glass Bubbles (Right Side) -->
+  <g filter="url(#bubbleShadow)">
+    <circle cx="1055" cy="155" r="62" fill="url(#skyBubbleFill)" stroke="url(#skyBubbleRim)" stroke-width="2" />
+    <ellipse cx="1034" cy="130" rx="15" ry="6.5" transform="rotate(-38 1034 130)" fill="#FFFFFF" fill-opacity="0.88" />
+    <text x="1055" y="152" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13.5" font-weight="500" fill="#1A1D24">Dream Studio</text>
+    <text x="1055" y="172" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#525B6B">Maya</text>
+
+    <!-- Shielded Golden Bubble -->
+    <circle cx="1080" cy="435" r="66" fill="none" stroke="#D9A034" stroke-width="2" stroke-dasharray="7 6" stroke-opacity="0.72" />
+    <circle cx="1080" cy="435" r="56" fill="url(#goldBubbleFill)" stroke="url(#goldBubbleRim)" stroke-width="2.2" />
+    <ellipse cx="1061" cy="414" rx="14" ry="6" transform="rotate(-38 1061 414)" fill="#FFFFFF" fill-opacity="0.9" />
+    <text x="1080" y="432" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="500" fill="#1A1D24">Good Health</text>
+    <text x="1080" y="451" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#9A6B16">Shielded</text>
+
+    <circle cx="965" cy="542" r="36" fill="url(#skyBubbleFill)" stroke="url(#skyBubbleRim)" stroke-width="1.6" />
+    <ellipse cx="953" cy="529" rx="9" ry="4" transform="rotate(-38 953 529)" fill="#FFFFFF" fill-opacity="0.86" />
+    <text x="965" y="546" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" font-weight="500" fill="#1A1D24">2027</text>
+  </g>
+
+  <!-- Central Apple Frosted Glass Card -->
+  <g filter="url(#cardShadow)">
+    <rect x="240" y="112" width="720" height="406" rx="40" fill="#FFFFFF" fill-opacity="0.82" stroke="#FFFFFF" stroke-width="2" />
+    <rect x="241" y="113" width="718" height="404" rx="39" fill="none" stroke="#CBD5E1" stroke-opacity="0.45" stroke-width="1" />
+  </g>
+
+  <!-- Glowing Golden Bubble Emblem with "4" -->
+  <g>
+    <circle cx="600" cy="198" r="42" fill="url(#goldBubbleFill)" stroke="url(#goldBubbleRim)" stroke-width="2.2" />
+    <ellipse cx="585" cy="181" rx="11" ry="4.5" transform="rotate(-36 585 181)" fill="#FFFFFF" fill-opacity="0.9" />
+    <text x="600" y="211" text-anchor="middle" font-family="Cormorant Garamond, Georgia, serif" font-size="40" font-weight="600" fill="#9A6B16">4</text>
+  </g>
+
+  <!-- Brand Wordmark: 4wish2027 -->
+  <text x="600" y="302" text-anchor="middle" font-family="Cormorant Garamond, Georgia, serif" font-size="76" font-weight="600" letter-spacing="1.5">
+    <tspan fill="#A47218">4</tspan><tspan fill="#1A1D24">wish</tspan><tspan fill="#A47218">2027</tspan>
+  </text>
+
+  <!-- Subtitle: Black Hole 4 Challenge -->
+  <text x="600" y="352" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="25" font-weight="500" letter-spacing="4.5" fill="#525B6B">
+    BLACK HOLE 4 CHALLENGE
+  </text>
+
+  <!-- Soft Pastel Champagne Tagline Pill -->
+  <rect x="372" y="388" width="456" height="54" rx="27" fill="url(#champagnePill)" stroke="#D9A541" stroke-opacity="0.48" stroke-width="1.2" />
+  <text x="600" y="422" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="21" font-weight="500" fill="#1A1D24">
+    Can Your 4 Wishes Survive 2027?
+  </text>
+
+  <!-- Subtle Creator Credit -->
+  <text x="600" y="484" text-anchor="middle" font-family="Outfit, -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="400" letter-spacing="0.6" fill="#64748B">
+    Launch 4 bubbles · Keep at least 2 safe · by @leontari.anax
+  </text>
+</svg>

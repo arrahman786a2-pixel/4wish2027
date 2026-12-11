@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Outfit", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --font-editorial: "Cormorant Garamond", Georgia, serif;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    color: #1A1D24;
+    background: linear-gradient(160deg, #F5F7FA 0%, #EEF3FA 52%, #E6ECF5 100%);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+.sky-backdrop {
+  background:
+    radial-gradient(circle at 16% 12%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 48%),
+    radial-gradient(circle at 86% 18%, rgba(254, 240, 199, 0.28) 0%, rgba(254, 240, 199, 0) 44%),
+    radial-gradient(circle at 74% 82%, rgba(196, 232, 255, 0.34) 0%, rgba(196, 232, 255, 0) 48%),
+    linear-gradient(165deg, #F5F7FA 0%, #EEF2F9 52%, #E6ECF5 100%);
+}
+
+.glass-surface {
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  border-top: 1px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 10px 30px -10px rgba(15, 23, 42, 0.06),
+    0 2px 6px -1px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-surface-strong {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  border-top: 1px solid rgba(255, 255, 255, 1);
+  box-shadow:
+    0 14px 36px -12px rgba(15, 23, 42, 0.08),
+    0 2px 8px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.glass-dark {
+  background: rgba(17, 24, 39, 0.56);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.38);
+}
+
+/* Soft luminous frosted pastel-champagne / warm-ivory primary CTA */
+.btn-champagne {
+  background: linear-gradient(135deg, #FFF6E0 0%, #FDE8B9 100%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(217, 165, 65, 0.42);
+  border-top: 1px solid rgba(255, 255, 255, 0.96);
+  color: #1A1D24;
+  box-shadow:
+    0 8px 22px -8px rgba(180, 130, 40, 0.24),
+    0 1px 3px rgba(180, 130, 40, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.btn-champagne:hover {
+  background: linear-gradient(135deg, #FFF9EB 0%, #FDE1A3 100%);
+  border-color: rgba(217, 155, 45, 0.55);
+}
+
+/* Soft pearl-white frosted secondary button */
+.btn-frost {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid rgba(203, 213, 225, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.98);
+  color: #1A1D24;
+  box-shadow:
+    0 6px 18px -8px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.btn-frost:hover {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+/* Warm-cream frosted toast notification */
+.toast-cream {
+  background: rgba(255, 253, 248, 0.92);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(226, 218, 202, 0.88);
+  box-shadow:
+    0 8px 22px -8px rgba(26, 29, 36, 0.14),
+    0 1px 3px rgba(26, 29, 36, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  color: #1A1D24;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

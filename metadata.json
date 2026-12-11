@@ -1,0 +1,8 @@
+{
+  "name": "NY2027: Black Hole 4 Challenge",
+  "description": "Launch 4 New Year 2027 wish bubbles into a shared sky, pop others, keep at least 2 safe to beat the Black Hole 4 rule, and share your 9:16 Story card.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
