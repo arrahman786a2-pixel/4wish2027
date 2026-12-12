@@ -11,7 +11,6 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type { BubbleCategory, BubbleItem } from '../types';
-import type { CloudSyncState } from '../firebase';
 import { renderStoryCardToCanvas } from '../utils/storyCardCanvas';
 
 interface StatusTabProps {
@@ -24,7 +23,6 @@ interface StatusTabProps {
   whatsappShareUrl: string;
   onShareForShield: (e?: React.MouseEvent<HTMLElement>) => void;
   onResetRound: () => void;
-  syncState: CloudSyncState;
   onGoToSky: () => void;
   onNotify: (message: string, tone?: 'neutral' | 'gold' | 'warning' | 'emerald') => void;
 }
@@ -39,7 +37,6 @@ export const StatusTab: React.FC<StatusTabProps> = ({
   whatsappShareUrl,
   onShareForShield,
   onResetRound,
-  syncState,
   onGoToSky,
   onNotify,
 }) => {
@@ -439,37 +436,6 @@ export const StatusTab: React.FC<StatusTabProps> = ({
             </button>
           </div>
         </section>
-      </div>
-
-      {/* Subtle Sync Status Footer */}
-      <div className="mx-auto mt-5 flex max-w-5xl items-center justify-center">
-        <div className="inline-flex items-center gap-2 text-[11px] font-normal tracking-[0.02em] text-[#525B6B]">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              syncState === 'connected'
-                ? 'bg-emerald-500'
-                : syncState === 'permission_denied'
-                  ? 'bg-amber-400'
-                  : 'bg-slate-400'
-            }`}
-            aria-hidden="true"
-          />
-          <span
-            className={
-              syncState === 'connected'
-                ? 'text-emerald-700 font-medium'
-                : syncState === 'permission_denied'
-                  ? 'text-[#9A6B16]'
-                  : 'text-[#64748B]'
-            }
-          >
-            {syncState === 'connected'
-              ? 'Live Cloud Sync: Connected'
-              : syncState === 'permission_denied'
-                ? 'Local Test Mode · Update Firestore Rules for Cloud Sync'
-                : 'Local Test Mode'}
-          </span>
-        </div>
       </div>
     </div>
   );

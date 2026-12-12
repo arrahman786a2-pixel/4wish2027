@@ -752,7 +752,6 @@ export default function App() {
             whatsappShareUrl={whatsappShareUrl}
             onShareForShield={handleShareForShield}
             onResetRound={handleResetRound}
-            syncState={syncState}
             onGoToSky={() => {
               setActiveTab('home');
               setDockExpanded(true);
