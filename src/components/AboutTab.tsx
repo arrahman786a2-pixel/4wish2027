@@ -247,35 +247,15 @@ export const AboutTab: React.FC<AboutTabProps> = ({ onNotify, syncState }) => {
         </div>
       </div>
 
-      {/* Subtle Sync Status Footer */}
+      {/* Minimalist Connection Status Dot (no text label) */}
       <div className="mx-auto mt-5 flex max-w-5xl items-center justify-center">
-        <div className="inline-flex items-center gap-2 text-[11px] font-normal tracking-[0.02em] text-[#525B6B]">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              syncState === 'connected'
-                ? 'bg-emerald-500'
-                : syncState === 'permission_denied'
-                  ? 'bg-amber-400'
-                  : 'bg-slate-400'
-            }`}
-            aria-hidden="true"
-          />
-          <span
-            className={
-              syncState === 'connected'
-                ? 'text-emerald-700 font-medium'
-                : syncState === 'permission_denied'
-                  ? 'text-[#9A6B16]'
-                  : 'text-[#64748B]'
-            }
-          >
-            {syncState === 'connected'
-              ? 'Live Cloud Sync: Connected'
-              : syncState === 'permission_denied'
-                ? 'Local Test Mode · Update Firestore Rules for Cloud Sync'
-                : 'Local Test Mode'}
-          </span>
-        </div>
+        <span
+          title={syncState === 'connected' ? 'Connected' : 'Offline'}
+          aria-label={syncState === 'connected' ? 'Connected' : 'Offline'}
+          className={`inline-block h-2.5 w-2.5 rounded-full ${
+            syncState === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
+          }`}
+        />
       </div>
     </div>
   );

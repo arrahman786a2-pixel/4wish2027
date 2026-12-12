@@ -17,6 +17,7 @@ import {
   popBubbleInFirestore,
   recordShieldHitInFirestore,
   subscribeToLiveBubbles,
+  subscribeToMyRoundBubbles,
   type CloudSyncState,
 } from './firebase';
 import { soundEngine } from './utils/soundEngine';
@@ -62,7 +63,9 @@ export default function App() {
   const myBubblesRef = useRef<BubbleItem[]>(myBubbles);
   const sessionRef = useRef<UserSession>(session);
   const syncStateRef = useRef<CloudSyncState>(syncState);
-  const prevSnapshotMapRef = useRef<Map<string, BubbleItem>>(new Map());
+  const prevRemoteSnapshotRef = useRef<Map<string, BubbleItem>>(new Map());
+  const prevMySnapshotRef = useRef<Map<string, BubbleItem>>(new Map());
+  const markedExpiredIdsRef = useRef<Set<string>>(new Set());
 
   myBubblesRef.current = myBubbles;
   sessionRef.current = session;
@@ -99,15 +102,86 @@ export default function App() {
   useEffect(() => {
     if (!isFirebaseConfigured) return;
 
-    const unsubscribe = subscribeToLiveBubbles(
+    const myPlayerId = sessionRef.current.playerId;
+
+    // 1. Live active flying bubbles across all players (immediate initial snapshot, never skipped)
+    const unsubscribeActive = subscribeToLiveBubbles(
       (liveItems) => {
         setSyncState('connected');
-        const myPlayerId = sessionRef.current.playerId;
-        const prevMap = prevSnapshotMapRef.current;
+        const now = Date.now();
+        const prevMap = prevRemoteSnapshotRef.current;
 
-        // Detect live pops and 4-tap shield hits coming from other real players
+        const stillFlyingOthers: BubbleItem[] = [];
+
+        for (const item of liveItems) {
+          if (item.ownerId === myPlayerId) continue;
+
+          const elapsedSeconds = Math.max(0, (now - item.launchedAt) / 1000);
+          if (elapsedSeconds >= 30) {
+            // Flight already finished — do NOT render it, and mark saved: true in Firestore once
+            if (!markedExpiredIdsRef.current.has(item.id)) {
+              markedExpiredIdsRef.current.add(item.id);
+              void markBubbleSavedInFirestore(item.id);
+            }
+            continue;
+          }
+
+          // Detect live 4-tap shield hits on other players' bubbles
+          const prev = prevMap.get(item.id);
+          if (
+            prev &&
+            item.status === 'shielded' &&
+            (item.shieldHits ?? 0) > (prev.shieldHits ?? 0)
+          ) {
+            setExternalShieldHitSignal({
+              id: item.id,
+              hits: item.shieldHits ?? 1,
+              nonce: Date.now(),
+            });
+          }
+
+          stillFlyingOthers.push(item);
+        }
+
+        const nextRemoteMap = new Map<string, BubbleItem>();
+        for (const item of stillFlyingOthers) {
+          nextRemoteMap.set(item.id, item);
+        }
+        prevRemoteSnapshotRef.current = nextRemoteMap;
+        setRemoteBubbles(stillFlyingOthers);
+      },
+      () => {
+        setSyncState('permission_denied');
+      }
+    );
+
+    // 2. Current player's own 4 round bubbles (keeps floating, shielded, saved, and popped synced)
+    const unsubscribeMine = subscribeToMyRoundBubbles(
+      myPlayerId,
+      (myDocs) => {
+        setSyncState('connected');
+        const now = Date.now();
+        const prevMap = prevMySnapshotRef.current;
+
+        // Normalize any already-expired active own bubbles (e.g. after reload) so they never restart
+        const normalized = myDocs.slice(0, 4).map((item): BubbleItem => {
+          const elapsedSeconds = Math.max(0, (now - item.launchedAt) / 1000);
+          if (
+            (item.status === 'floating' || item.status === 'shielded') &&
+            elapsedSeconds >= 30
+          ) {
+            if (!markedExpiredIdsRef.current.has(item.id)) {
+              markedExpiredIdsRef.current.add(item.id);
+              void markBubbleSavedInFirestore(item.id);
+            }
+            return { ...item, status: 'saved', saved: true, active: false };
+          }
+          return item;
+        });
+
+        // Detect live pops and 4-tap shield hits coming from other real players on my bubbles
         if (prevMap.size > 0) {
-          for (const item of liveItems) {
+          for (const item of normalized) {
             const prev = prevMap.get(item.id);
             if (!prev) continue;
 
@@ -117,60 +191,46 @@ export default function App() {
             ) {
               const hits = item.shieldHits ?? 1;
               setExternalShieldHitSignal({ id: item.id, hits, nonce: Date.now() });
-              if (item.ownerId === myPlayerId) {
-                soundEngine.playShieldClink(hits);
-                showToast(
-                  hits === 3
-                    ? '🛡️ Someone hit your shield (3/4 — 1 tap left!)'
-                    : `🛡️ Someone hit your shield (${hits}/4)`,
-                  'gold'
-                );
-              }
+              soundEngine.playShieldClink(hits);
+              showToast(
+                hits === 3
+                  ? '🛡️ Someone hit your shield (3/4 — 1 tap left!)'
+                  : `🛡️ Someone hit your shield (${hits}/4)`,
+                'gold'
+              );
             }
 
             if (prev.status !== 'popped' && item.status === 'popped') {
               const brokeShield = prev.status === 'shielded';
               setExternalPopSignal({ id: item.id, nonce: Date.now(), brokeShield });
-              if (item.ownerId === myPlayerId) {
-                if (brokeShield) {
-                  soundEngine.playShieldShatter();
-                }
-                soundEngine.playBubblePop();
-                showToast(
-                  brokeShield
-                    ? `💥 ${item.poppedBy ?? 'A player'} broke through your shield!`
-                    : `💥 ${item.poppedBy ?? 'A player'} popped your "${item.message}" bubble!`,
-                  'warning'
-                );
+              if (brokeShield) {
+                soundEngine.playShieldShatter();
               }
+              soundEngine.playBubblePop();
+              showToast(
+                brokeShield
+                  ? `💥 ${item.poppedBy ?? 'A player'} broke through your shield!`
+                  : `💥 ${item.poppedBy ?? 'A player'} popped your "${item.message}" bubble!`,
+                'warning'
+              );
             }
           }
         }
 
-        const nextMap = new Map<string, BubbleItem>();
-        for (const item of liveItems) {
-          nextMap.set(item.id, item);
+        const nextMyMap = new Map<string, BubbleItem>();
+        for (const item of normalized) {
+          nextMyMap.set(item.id, item);
         }
-        prevSnapshotMapRef.current = nextMap;
+        prevMySnapshotRef.current = nextMyMap;
 
-        const mine = liveItems
-          .filter((b) => b.ownerId === myPlayerId)
-          .sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0))
-          .slice(0, 4);
-
-        const others = liveItems.filter(
-          (b) =>
-            b.ownerId !== myPlayerId &&
-            b.status !== 'popped' &&
-            b.status !== 'saved' &&
-            b.active !== false
+        const orderedMine = [...normalized].sort(
+          (a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0)
         );
-
-        setMyBubbles(mine);
-        setRemoteBubbles(others);
+        setMyBubbles(orderedMine);
         setSession((prev) => ({
           ...prev,
-          shieldUsedInRound: prev.shieldUsedInRound || mine.some((b) => b.status === 'shielded'),
+          shieldUsedInRound:
+            prev.shieldUsedInRound || orderedMine.some((b) => b.status === 'shielded'),
         }));
       },
       () => {
@@ -179,7 +239,8 @@ export default function App() {
     );
 
     return () => {
-      unsubscribe();
+      unsubscribeActive();
+      unsubscribeMine();
     };
   }, [showToast]);
 

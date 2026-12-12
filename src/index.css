@@ -17,7 +17,7 @@
     font-family: var(--font-sans);
     font-weight: 400;
     color: #1A1D24;
-    background: linear-gradient(160deg, #F5F7FA 0%, #EEF3FA 52%, #E6ECF5 100%);
+    background: linear-gradient(180deg, #F6EFE6 0%, #E9F1FA 50%, #DCE8F7 100%);
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
   }
@@ -27,12 +27,16 @@
   font-family: var(--font-editorial);
 }
 
+.font-script {
+  font-family: 'Great Vibes', cursive;
+}
+
 .sky-backdrop {
   background:
-    radial-gradient(circle at 16% 12%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 48%),
-    radial-gradient(circle at 86% 18%, rgba(254, 240, 199, 0.28) 0%, rgba(254, 240, 199, 0) 44%),
-    radial-gradient(circle at 74% 82%, rgba(196, 232, 255, 0.34) 0%, rgba(196, 232, 255, 0) 48%),
-    linear-gradient(165deg, #F5F7FA 0%, #EEF2F9 52%, #E6ECF5 100%);
+    radial-gradient(circle at 20% 10%, rgba(255, 250, 242, 0.75) 0%, rgba(255, 250, 242, 0) 48%),
+    radial-gradient(circle at 82% 20%, rgba(250, 236, 212, 0.42) 0%, rgba(250, 236, 212, 0) 44%),
+    radial-gradient(circle at 65% 86%, rgba(196, 222, 250, 0.44) 0%, rgba(196, 222, 250, 0) 52%),
+    linear-gradient(180deg, #F6EFE6 0%, #E9F1FA 50%, #DCE8F7 100%);
 }
 
 .glass-surface {
@@ -127,4 +131,54 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@keyframes drift-cloud-ltr {
+  0% {
+    transform: translate3d(-260px, 0, 0);
+  }
+  100% {
+    transform: translate3d(calc(100vw + 260px), 0, 0);
+  }
+}
+
+@keyframes drift-cloud-rtl {
+  0% {
+    transform: translate3d(calc(100vw + 260px), 0, 0);
+  }
+  100% {
+    transform: translate3d(-260px, 0, 0);
+  }
+}
+
+@keyframes sparkle-soft-pulse {
+  0%,
+  100% {
+    opacity: 0.12;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.26;
+    transform: scale(1.08);
+  }
+}
+
+.cloud-drift-ltr {
+  animation-name: drift-cloud-ltr;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.cloud-drift-rtl {
+  animation-name: drift-cloud-rtl;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.sparkle-faint {
+  animation-name: sparkle-soft-pulse;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }

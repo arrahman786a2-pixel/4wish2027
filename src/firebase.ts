@@ -31,6 +31,7 @@ import {
   deleteDoc,
   doc,
   query,
+  where,
   orderBy,
   limit,
   serverTimestamp,
@@ -96,11 +97,13 @@ interface FirestoreBubbleDoc {
   saved?: boolean;
   active?: boolean;
   poppedBy: string | null;
+  launchedAt?: number;
   createdAt?: Timestamp | number | null;
   slotIndex?: number;
   xRatio?: number;
   diameter?: number;
   speed?: number;
+  speedVariance?: number;
   swayPhase?: number;
 }
 
@@ -124,6 +127,10 @@ function mapDocToBubbleItem(docId: string, data: Partial<FirestoreBubbleDoc>): B
       : data.createdAt && typeof (data.createdAt as Timestamp).toMillis === 'function'
         ? (data.createdAt as Timestamp).toMillis()
         : Date.now();
+  const launchedAtMs =
+    typeof data.launchedAt === 'number' && Number.isFinite(data.launchedAt)
+      ? data.launchedAt
+      : createdAtMs;
 
   const isSaved = Boolean(data.saved) && !data.popped;
   const status: BubbleItem['status'] = data.popped
@@ -144,6 +151,7 @@ function mapDocToBubbleItem(docId: string, data: Partial<FirestoreBubbleDoc>): B
     saved: isSaved,
     active: data.active ?? (!data.popped && !isSaved),
     shieldHits: typeof data.shieldHits === 'number' ? data.shieldHits : 0,
+    launchedAt: launchedAtMs,
     createdAt: createdAtMs,
     poppedBy: data.poppedBy ?? undefined,
     slotIndex: typeof data.slotIndex === 'number' ? data.slotIndex : undefined,
@@ -152,7 +160,11 @@ function mapDocToBubbleItem(docId: string, data: Partial<FirestoreBubbleDoc>): B
       typeof data.diameter === 'number'
         ? Math.max(56, Math.min(74, data.diameter))
         : Math.round(60 + seed * 14),
-    speed: typeof data.speed === 'number' ? data.speed : 34 + seed * 10,
+    speed: typeof data.speed === 'number' ? data.speed : 26 + seed * 6,
+    speedVariance:
+      typeof data.speedVariance === 'number'
+        ? Math.max(0.92, Math.min(1.08, data.speedVariance))
+        : 0.92 + seed * 0.16,
     swayPhase: typeof data.swayPhase === 'number' ? data.swayPhase : seed * Math.PI * 2,
   };
 }
@@ -174,8 +186,10 @@ async function tryAnonymousSignIn(): Promise<void> {
 }
 
 /**
- * Subscribes to the live `bubbles` Firestore collection (`orderBy('createdAt', 'desc'), limit(50)`).
- * Automatically attempts anonymous sign-in first and falls back cleanly on permission errors.
+ * Subscribes to all currently active flying bubbles (`popped == false`, `saved == false`,
+ * ordered by `launchedAt` descending, `limit(40)`) immediately on initial load without skipping
+ * existing documents. Falls back cleanly to a single-field `launchedAt` query if the composite
+ * index has not been created yet on the user's Firebase project.
  */
 export function subscribeToLiveBubbles(
   onUpdate: (bubbles: BubbleItem[]) => void,
@@ -188,18 +202,16 @@ export function subscribeToLiveBubbles(
   let unsubSnapshot: Unsubscribe | null = null;
   let cancelled = false;
 
-  const startSubscription = async () => {
-    await tryAnonymousSignIn();
+  const attachFallbackListener = () => {
     if (cancelled || !firestoreDb) return;
-
-    const bubblesQuery = query(
+    const fallbackQuery = query(
       collection(firestoreDb, BUBBLES_COLLECTION),
-      orderBy('createdAt', 'desc'),
+      orderBy('launchedAt', 'desc'),
       limit(50)
     );
 
     unsubSnapshot = onSnapshot(
-      bubblesQuery,
+      fallbackQuery,
       (snapshot) => {
         const items: BubbleItem[] = [];
         snapshot.forEach((docSnap) => {
@@ -207,11 +219,55 @@ export function subscribeToLiveBubbles(
             docSnap.id,
             docSnap.data() as Partial<FirestoreBubbleDoc>
           );
-          if (mapped) items.push(mapped);
+          if (mapped && mapped.status !== 'popped' && mapped.status !== 'saved') {
+            items.push(mapped);
+          }
+        });
+        onUpdate(items.slice(0, 40));
+      },
+      (error: FirestoreError) => {
+        console.warn(
+          `[4wish2027] Firestore sync paused (${error.code}): falling back to Local Test Mode.`
+        );
+        onPermissionError?.(error.code);
+      }
+    );
+  };
+
+  const startSubscription = async () => {
+    await tryAnonymousSignIn();
+    if (cancelled || !firestoreDb) return;
+
+    const activeBubblesQuery = query(
+      collection(firestoreDb, BUBBLES_COLLECTION),
+      where('popped', '==', false),
+      where('saved', '==', false),
+      orderBy('launchedAt', 'desc'),
+      limit(40)
+    );
+
+    unsubSnapshot = onSnapshot(
+      activeBubblesQuery,
+      (snapshot) => {
+        const items: BubbleItem[] = [];
+        snapshot.forEach((docSnap) => {
+          const mapped = mapDocToBubbleItem(
+            docSnap.id,
+            docSnap.data() as Partial<FirestoreBubbleDoc>
+          );
+          if (mapped && mapped.status !== 'popped' && mapped.status !== 'saved') {
+            items.push(mapped);
+          }
         });
         onUpdate(items);
       },
       (error: FirestoreError) => {
+        if (error.code === 'failed-precondition') {
+          // Composite index not yet built in user's external Firebase Console — fall back seamlessly
+          unsubSnapshot?.();
+          attachFallbackListener();
+          return;
+        }
         console.warn(
           `[4wish2027] Firestore sync paused (${error.code}): falling back to Local Test Mode. Update Firestore security rules for the "bubbles" collection to enable live multi-user sync.`
         );
@@ -229,7 +285,63 @@ export function subscribeToLiveBubbles(
 }
 
 /**
- * Writes a newly launched bubble to Firestore using `addDoc` and `serverTimestamp()`.
+ * Subscribes to the current player's own bubble documents (`where('ownerId', '==', ownerId)`)
+ * so saved and popped statuses remain synced in real time on the Status tab and Story Card
+ * even after bubbles exit the active flying sky query.
+ */
+export function subscribeToMyRoundBubbles(
+  ownerId: string,
+  onUpdate: (bubbles: BubbleItem[]) => void,
+  onPermissionError?: (code: string) => void
+): Unsubscribe {
+  if (!isFirebaseConfigured || !firestoreDb || !ownerId) {
+    return () => {};
+  }
+
+  let unsubSnapshot: Unsubscribe | null = null;
+  let cancelled = false;
+
+  const startSubscription = async () => {
+    await tryAnonymousSignIn();
+    if (cancelled || !firestoreDb) return;
+
+    const myBubblesQuery = query(
+      collection(firestoreDb, BUBBLES_COLLECTION),
+      where('ownerId', '==', ownerId)
+    );
+
+    unsubSnapshot = onSnapshot(
+      myBubblesQuery,
+      (snapshot) => {
+        const items: BubbleItem[] = [];
+        snapshot.forEach((docSnap) => {
+          const mapped = mapDocToBubbleItem(
+            docSnap.id,
+            docSnap.data() as Partial<FirestoreBubbleDoc>
+          );
+          if (mapped) items.push(mapped);
+        });
+        items.sort((a, b) => b.launchedAt - a.launchedAt);
+        onUpdate(items);
+      },
+      (error: FirestoreError) => {
+        if (error.code !== 'failed-precondition') {
+          onPermissionError?.(error.code);
+        }
+      }
+    );
+  };
+
+  void startSubscription();
+
+  return () => {
+    cancelled = true;
+    unsubSnapshot?.();
+  };
+}
+
+/**
+ * Writes a newly launched bubble to Firestore with `launchedAt: Date.now()` alongside `serverTimestamp()`.
  */
 export async function launchBubbleToFirestore(bubble: BubbleItem): Promise<string | null> {
   if (!isFirebaseConfigured || !firestoreDb) return null;
@@ -246,10 +358,12 @@ export async function launchBubbleToFirestore(bubble: BubbleItem): Promise<strin
       saved: false,
       active: true,
       poppedBy: null,
+      launchedAt: bubble.launchedAt || Date.now(),
       createdAt: serverTimestamp(),
       xRatio: bubble.xRatio,
       diameter: bubble.diameter,
       speed: bubble.speed,
+      speedVariance: bubble.speedVariance ?? 1,
       swayPhase: bubble.swayPhase,
     };
     if (typeof bubble.slotIndex === 'number') {

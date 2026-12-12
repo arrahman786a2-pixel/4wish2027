@@ -72,6 +72,7 @@ export function createUserBubble(params: {
   const baseLane = laneAnchors[(params.slotIndex - 1) % laneAnchors.length];
   const xRatio = Math.max(0.16, Math.min(0.84, baseLane + randomBetween(-0.06, 0.06)));
 
+  const now = Date.now();
   return {
     id: createId('my'),
     ownerId: params.ownerId,
@@ -82,11 +83,13 @@ export function createUserBubble(params: {
     saved: false,
     active: true,
     shieldHits: 0,
-    createdAt: Date.now(),
+    launchedAt: now,
+    createdAt: now,
     slotIndex: params.slotIndex,
     xRatio,
     diameter: Math.round(randomBetween(64, 74)),
-    speed: randomBetween(34, 44),
+    speed: randomBetween(26, 32),
+    speedVariance: randomBetween(0.92, 1.08),
     swayPhase: randomBetween(0, Math.PI * 2),
   };
 }

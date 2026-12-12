@@ -40,6 +40,8 @@ interface PhysicsBubble {
   y: number;
   vx: number;
   vy: number;
+  /** Natural ±8% variance multiplier (0.92..1.08) so staggered bubbles drift organically */
+  speedVariance: number;
   radius: number;
   swayPhase: number;
   wobbleStart: number;
@@ -277,7 +279,8 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
         !escapedIds.has(b.id)
     );
 
-    activeBubbles.forEach((b, idx) => {
+    const nowMs = Date.now();
+    activeBubbles.forEach((b) => {
       activeIds.add(b.id);
       const existing = map.get(b.id);
       if (existing) {
@@ -288,27 +291,42 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
         const margin = radius + 12;
         const x = Math.max(margin, Math.min(width - margin, b.xRatio * width));
 
-        let y: number;
-        if (initialMountRef.current && b.ownerId !== playerId) {
-          // Remote bubbles already in flight start in lower-mid sky rising steadily upward
-          const band = (idx + 0.5) / Math.max(activeBubbles.length, 1);
-          y = height * 0.42 + band * Math.max(160, height * 0.38);
-        } else {
-          // Spawn smoothly at the bottom dock and rise steadily toward the top edge
-          y = height - 118 + radius + Math.random() * 14;
+        // Deterministic ±8% speed variance synced across clients (~28–32s flight)
+        const speedVariance =
+          typeof b.speedVariance === 'number'
+            ? Math.max(0.92, Math.min(1.08, b.speedVariance))
+            : 1;
+        const travelDistance = Math.max(320, height - 96) + clampedDiameter;
+        const calibratedSpeed = (travelDistance / 30) * speedVariance;
+
+        // Timestamp-based mid-air height sync: clamp minor clock skew with Math.max(0, ...)
+        const launchTimestamp = b.launchedAt || b.createdAt || nowMs;
+        const elapsedSeconds = Math.max(0, (nowMs - launchTimestamp) / 1000);
+        const spawnY = height - 96 + radius;
+        const currentY = spawnY - calibratedSpeed * elapsedSeconds;
+
+        // If the bubble already finished its 30-second flight, do NOT render it — mark saved!
+        if (elapsedSeconds >= 30 || currentY + radius < 0) {
+          if (!escapedIds.has(b.id)) {
+            escapedIds.add(b.id);
+            onEscapedTopRef.current(b);
+          }
+          return;
         }
 
         map.set(b.id, {
           id: b.id,
           x,
-          y,
+          y: currentY,
           vx: 0,
-          vy: -Math.max(28, b.speed),
+          vy: -calibratedSpeed,
+          speedVariance,
           radius,
           swayPhase: b.swayPhase,
           wobbleStart: 0,
           impactPulseStart: 0,
-          spawnScale: initialMountRef.current ? 1 : 0.25,
+          // Late-joined mid-air bubbles appear immediately at full size; fresh launches pop in
+          spawnScale: elapsedSeconds > 0.6 ? 1 : 0.25,
           localShieldHits: b.shieldHits ?? 0,
         });
       }
@@ -380,19 +398,19 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
     const observer = new ResizeObserver(handleResize);
     observer.observe(container);
 
-    // Seed delicate, calm ambient light motes in the background sky
+    // Seed ultra-delicate ambient light motes in the background sky
     const moteTints = [
-      'rgba(255, 255, 255, 0.85)',
-      'rgba(253, 230, 138, 0.45)',
-      'rgba(186, 230, 253, 0.5)',
+      'rgba(255, 255, 255, 0.72)',
+      'rgba(245, 215, 130, 0.25)',
+      'rgba(186, 224, 250, 0.28)',
     ];
-    motesRef.current = Array.from({ length: 22 }, (_, idx) => ({
+    motesRef.current = Array.from({ length: 16 }, (_, idx) => ({
       x: Math.random() * sizeRef.current.width,
       y: Math.random() * sizeRef.current.height,
-      radius: 1.4 + Math.random() * 2.4,
-      vy: -(6 + Math.random() * 10),
+      radius: 1.2 + Math.random() * 2.0,
+      vy: -(5 + Math.random() * 8),
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.28 + Math.random() * 0.42,
+      alpha: 0.16 + Math.random() * 0.2,
       tint: moteTints[idx % moteTints.length],
     }));
 
@@ -646,9 +664,14 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
 
         const swayVx = Math.cos(now * 0.0014 + phys.swayPhase) * 14;
         phys.x += (phys.vx + swayVx) * dt;
-        // Steady one-way upward flight toward the top of the screen
-        phys.y += phys.vy * dt;
-        phys.vx *= 0.92;
+
+        // Frame-rate independent one-way upward flight calibrated to ~30s (~28–32s with ±8% variance)
+        const bubbleDiameter = phys.radius * 2;
+        const travelDistance = Math.max(320, height - 96) + bubbleDiameter;
+        const speed = (travelDistance / 30) * phys.speedVariance;
+        phys.vy = -speed;
+        phys.y -= speed * dt;
+        phys.vx *= Math.pow(0.92, dt * 60);
 
         const pad = phys.radius + 8;
         if (phys.x < pad) {
@@ -848,13 +871,108 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
     onPopRef.current(hitBubble, false);
   };
 
+  const atmosphericClouds = [
+    { top: '8%', width: 175, opacity: 0.76, blur: 'blur-[1.5px]', dir: 'ltr', duration: '48s', delay: '-12s' },
+    { top: '18%', width: 230, opacity: 0.72, blur: 'blur-[2.5px]', dir: 'rtl', duration: '66s', delay: '-34s' },
+    { top: '31%', width: 165, opacity: 0.78, blur: 'blur-[2px]', dir: 'ltr', duration: '56s', delay: '-22s' },
+    { top: '47%', width: 215, opacity: 0.7, blur: 'blur-[3px]', dir: 'rtl', duration: '74s', delay: '-48s' },
+    { top: '61%', width: 185, opacity: 0.75, blur: 'blur-[2px]', dir: 'ltr', duration: '44s', delay: '-8s' },
+    { top: '74%', width: 205, opacity: 0.72, blur: 'blur-[3px]', dir: 'rtl', duration: '62s', delay: '-29s' },
+  ] as const;
+
+  const faintSparkles = [
+    { top: '16%', left: '14%', size: 9, duration: '4.6s', delay: '0s' },
+    { top: '24%', left: '82%', size: 11, duration: '5.4s', delay: '-1.8s' },
+    { top: '34%', left: '26%', size: 8, duration: '4.9s', delay: '-2.6s' },
+    { top: '48%', left: '78%', size: 10, duration: '5.8s', delay: '-0.9s' },
+    { top: '56%', left: '12%', size: 8, duration: '5.1s', delay: '-3.2s' },
+    { top: '67%', left: '66%', size: 9, duration: '4.7s', delay: '-1.3s' },
+    { top: '29%', left: '54%', size: 8, duration: '5.5s', delay: '-2.1s' },
+    { top: '76%', left: '34%', size: 10, duration: '5.2s', delay: '-3.7s' },
+  ] as const;
+
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden select-none">
-      {/* 60fps Compact Bubble Sky Canvas */}
+      {/* Atmospheric Sky Layer (Fluffy Drifting Clouds, Faint Sparkles & Watermark) — pointer-events-none */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none"
+      >
+        {/* 6 Soft, Fluffy White Drifting SVG Clouds (40s–75s seamless loop) */}
+        {atmosphericClouds.map((cloud, idx) => (
+          <svg
+            key={idx}
+            viewBox="0 0 240 92"
+            className={`pointer-events-none absolute left-0 ${cloud.blur} ${
+              cloud.dir === 'ltr' ? 'cloud-drift-ltr' : 'cloud-drift-rtl'
+            }`}
+            style={{
+              top: cloud.top,
+              width: `${cloud.width}px`,
+              opacity: cloud.opacity,
+              animationDuration: cloud.duration,
+              animationDelay: cloud.delay,
+              filter: 'drop-shadow(0 6px 14px rgba(148, 174, 212, 0.14))',
+            }}
+          >
+            <path
+              d="M46 74H192C210 74 224 61 224 46C224 33 213 22 198 20C193 9 180 2 165 2C150 2 137 9 131 20C124 13 114 9 102 9C83 9 67 22 64 40C47 41 34 51 34 63C34 70 39 74 46 74Z"
+              fill="rgba(255, 255, 255, 0.78)"
+            />
+            <ellipse cx="122" cy="54" rx="76" ry="20" fill="rgba(255, 255, 255, 0.55)" />
+          </svg>
+        ))}
+
+        {/* Tiny Faint Golden Sparkles */}
+        {faintSparkles.map((sp, idx) => (
+          <svg
+            key={idx}
+            viewBox="0 0 24 24"
+            className="sparkle-faint pointer-events-none absolute"
+            style={{
+              top: sp.top,
+              left: sp.left,
+              width: `${sp.size}px`,
+              height: `${sp.size}px`,
+              animationDuration: sp.duration,
+              animationDelay: sp.delay,
+            }}
+          >
+            <path
+              d="M12 1.5L14.2 9.8L22.5 12L14.2 14.2L12 22.5L9.8 14.2L1.5 12L9.8 9.8L12 1.5Z"
+              fill="#DFB968"
+            />
+          </svg>
+        ))}
+
+        {/* Balanced Warm Taupe-Gold Centered Cursive Calligraphy Watermark */}
+        <div className="pointer-events-none absolute inset-x-0 top-[40%] -translate-y-1/2 px-6 text-center">
+          <p
+            className="font-script font-normal tracking-normal text-5xl leading-tight sm:text-7xl"
+            style={{
+              color: 'rgba(155, 134, 98, 0.28)',
+              textShadow: '0 1px 8px rgba(255, 255, 255, 0.6)',
+            }}
+          >
+            Happy New Year
+          </p>
+          <p
+            className="font-editorial mt-1 font-medium tracking-[0.16em] text-3xl leading-none sm:text-5xl"
+            style={{
+              color: 'rgba(155, 134, 98, 0.28)',
+              textShadow: '0 1px 8px rgba(255, 255, 255, 0.6)',
+            }}
+          >
+            2027
+          </p>
+        </div>
+      </div>
+
+      {/* 60fps Interactive Bubble Sky Canvas (above background layers for 100% tap responsiveness) */}
       <canvas
         ref={canvasRef}
         onPointerDown={handleCanvasPointerDown}
-        className="block h-full w-full cursor-pointer touch-none"
+        className="relative z-10 block h-full w-full cursor-pointer touch-none"
         aria-label="Live 4wish2027 Bubble Sky — tap other players' bubbles to pop them"
       />
 

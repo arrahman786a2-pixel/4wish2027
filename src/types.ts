@@ -18,16 +18,20 @@ export interface BubbleItem {
   savedAt?: number;
   /** Number of taps taken by other players on a Golden Shielded bubble (0..4) */
   shieldHits?: number;
+  /** Exact epoch timestamp (ms) when the bubble was launched for cross-device height sync */
+  launchedAt: number;
   createdAt: number;
   poppedBy?: string;
   poppedAt?: number;
   slotIndex?: number; // 1..4 for user's own challenge bubbles
   /** Normalized horizontal starting position [0.12..0.88] */
   xRatio: number;
-  /** Compact diameter in CSS px: strictly 68px to 92px */
+  /** Compact diameter in CSS px: strictly 56px to 74px */
   diameter: number;
   /** Upward drift speed in px/sec */
   speed: number;
+  /** Natural ±8% speed variance multiplier (0.92..1.08) synced across clients */
+  speedVariance?: number;
   /** Phase offset for organic horizontal sway */
   swayPhase: number;
 }
