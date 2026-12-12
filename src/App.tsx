@@ -39,6 +39,7 @@ export default function App() {
   const [remoteBubbles, setRemoteBubbles] = useState<BubbleItem[]>([]);
   const [isLaunching, setIsLaunching] = useState(false);
   const [launchProgress, setLaunchProgress] = useState(0);
+  const [isVerifyingShield, setIsVerifyingShield] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
   const [celebrationActive, setCelebrationActive] = useState(false);
@@ -55,6 +56,8 @@ export default function App() {
   } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const shieldTimerRef = useRef<number | null>(null);
+  const shieldPendingRef = useRef<boolean>(false);
   const launchTimersRef = useRef<number[]>([]);
   const myBubblesRef = useRef<BubbleItem[]>(myBubbles);
   const sessionRef = useRef<UserSession>(session);
@@ -87,6 +90,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (shieldTimerRef.current) window.clearTimeout(shieldTimerRef.current);
       launchTimersRef.current.forEach((id) => window.clearTimeout(id));
     };
   }, []);
@@ -190,6 +194,12 @@ export default function App() {
     (messages: string[], category: BubbleCategory, senderName: string) => {
       launchTimersRef.current.forEach((id) => window.clearTimeout(id));
       launchTimersRef.current = [];
+      if (shieldTimerRef.current) {
+        window.clearTimeout(shieldTimerRef.current);
+        shieldTimerRef.current = null;
+      }
+      shieldPendingRef.current = false;
+      setIsVerifyingShield(false);
 
       // Clear previous round's bubbles from Firestore if live sync is actively connected
       if (syncStateRef.current === 'connected' && myBubblesRef.current.length > 0) {
@@ -252,6 +262,12 @@ export default function App() {
   const handleResetRound = useCallback(() => {
     launchTimersRef.current.forEach((id) => window.clearTimeout(id));
     launchTimersRef.current = [];
+    if (shieldTimerRef.current) {
+      window.clearTimeout(shieldTimerRef.current);
+      shieldTimerRef.current = null;
+    }
+    shieldPendingRef.current = false;
+    setIsVerifyingShield(false);
     if (syncStateRef.current === 'connected' && myBubblesRef.current.length > 0) {
       void deleteBubblesFromFirestore(myBubblesRef.current.map((b) => b.id));
     }
@@ -423,22 +439,66 @@ export default function App() {
         ? `🎉 ${savedMyBubblesCount}/4 of my 4wish2027 bubbles escaped safely! I beat the Black Hole 4 Challenge! Can your 4 bubbles survive 2027? ${shareHref}`
         : `🫧 I'm playing 4wish2027: Black Hole 4 Challenge! ${savedMyBubblesCount}/4 of my 2027 bubbles escaped safely (${flyingMyBubblesCount} still flying). Can your 4 bubbles survive 2027? ${shareHref}`
     );
-    return `https://wa.me/?text=${text}`;
+    return `https://api.whatsapp.com/send?text=${text}`;
   }, [isRoundFinished, savedMyBubblesCount, flyingMyBubblesCount]);
 
-  const handleHomeShieldClick = useCallback(() => {
-    if (sessionRef.current.shieldUsedInRound) {
-      showToast('🛡️ Golden Shield is already active on your bubble!', 'gold');
-      return;
-    }
-    const unlocked = handleUnlockGoldenShield();
-    if (unlocked) {
-      soundEngine.playShieldUnlock();
-      showToast('🛡️ Golden Shield active! Takes 4 taps to break.', 'gold');
-    } else {
-      showToast('Launch your 4 bubbles first to shield one!', 'neutral');
-    }
-  }, [handleUnlockGoldenShield, showToast]);
+  /**
+   * Unified WhatsApp Share-for-Shield handler used by both the top-right header pill,
+   * the bottom Launch Dock button, and the Status tab CTA.
+   * Opens WhatsApp (`https://api.whatsapp.com/send?text=...`) first, then runs a
+   * 6-second share verification before activating the Golden Shield on 1 flying bubble.
+   */
+  const handleShareForShield = useCallback(
+    (e?: React.MouseEvent<HTMLElement>) => {
+      if (sessionRef.current.shieldUsedInRound) {
+        e?.preventDefault();
+        showToast('🛡️ Golden Shield is already active for this round!', 'gold');
+        return;
+      }
+
+      if (shieldPendingRef.current) {
+        e?.preventDefault();
+        showToast('⏳ Verifying your WhatsApp share...', 'gold');
+        return;
+      }
+
+      const hasFlyingCandidate = myBubblesRef.current.some((b) => b.status === 'floating');
+      if (!hasFlyingCandidate) {
+        e?.preventDefault();
+        showToast(
+          myBubblesRef.current.length === 0
+            ? 'Launch your 4 bubbles first to shield one!'
+            : 'No flying bubbles left to shield in this round!',
+          'neutral'
+        );
+        return;
+      }
+
+      // Let the native <a href="https://api.whatsapp.com/send?text=..." target="_blank">
+      // open WhatsApp first, then show verifying state and activate after 6 seconds.
+      shieldPendingRef.current = true;
+      window.setTimeout(() => {
+        if (shieldPendingRef.current) {
+          setIsVerifyingShield(true);
+          showToast('📤 Share on WhatsApp — verifying shield (6s)...', 'gold');
+        }
+      }, 60);
+
+      shieldTimerRef.current = window.setTimeout(() => {
+        shieldTimerRef.current = null;
+        setIsVerifyingShield(false);
+        const unlocked = handleUnlockGoldenShield();
+        if (unlocked) {
+          soundEngine.playShieldUnlock();
+          showToast('🛡️ Share verified! Golden Shield active (4 taps to break).', 'gold');
+        } else {
+          shieldPendingRef.current = false;
+          showToast('✨ Your bubbles already finished their flight!', 'neutral');
+        }
+      }, 6000);
+    },
+    [handleUnlockGoldenShield, showToast]
+  );
 
   const isTwilightChrome = activeTab === 'countdown' && celebrationActive;
 
@@ -452,12 +512,12 @@ export default function App() {
 
   return (
     <div className="sky-backdrop relative h-[100dvh] w-full overflow-hidden">
-      {/* Minimal Floating Top Header */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex h-[58px] items-center justify-between gap-2 px-3 pt-2 sm:px-6">
+      {/* Minimal Floating Top Header — compact on narrow 360px–390px mobile viewports */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex h-[50px] w-full max-w-full items-center justify-between gap-1 px-2.5 pt-2 sm:h-[58px] sm:gap-2 sm:px-6">
         <button
           type="button"
           onClick={() => setActiveTab('home')}
-          className={`font-editorial pointer-events-auto flex h-9 items-center rounded-full px-3.5 text-[19px] font-semibold tracking-[0.02em] transition whitespace-nowrap ${
+          className={`font-editorial pointer-events-auto flex h-7 shrink-0 items-center rounded-full px-2 py-1 text-[14px] font-semibold tracking-[0.02em] transition whitespace-nowrap sm:h-9 sm:px-3.5 sm:py-1.5 sm:text-[19px] ${
             isTwilightChrome
               ? 'glass-dark text-white'
               : 'glass-surface text-[#1A1D24]'
@@ -468,25 +528,59 @@ export default function App() {
           <span className={isTwilightChrome ? 'text-amber-200' : 'text-[#A47218]'}>2027</span>
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          {/* Sleek Home Screen WhatsApp Share & Shield Pill Button */}
-          {activeTab === 'home' && (
-            <a
-              href={whatsappShareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleHomeShieldClick}
-              className="btn-champagne flex h-9 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium tracking-[0.01em] transition active:scale-[0.97] whitespace-nowrap sm:px-3 sm:text-[12px]"
-            >
-              <Shield className="h-3.5 w-3.5 shrink-0 text-[#9A6B16]" />
-              <span>{session.shieldUsedInRound ? 'Shielded 🛡️' : 'Share & Shield 🛡️'}</span>
-            </a>
-          )}
+        <div className="pointer-events-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
+          {/* Compact Home Screen WhatsApp Share & Shield Pill Button */}
+          {activeTab === 'home' &&
+            (session.shieldUsedInRound ? (
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="flex h-7 shrink-0 cursor-default items-center gap-1 rounded-full border border-emerald-300/60 bg-emerald-50/90 px-2 py-1 text-[11px] font-medium tracking-[0.01em] text-emerald-800 whitespace-nowrap sm:h-9 sm:px-3 sm:py-1.5 sm:text-[12px]"
+              >
+                <Shield className="h-3 w-3 shrink-0 text-emerald-600 sm:h-3.5 sm:w-3.5" />
+                <span>Shielded ✓</span>
+              </button>
+            ) : isVerifyingShield ? (
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="btn-champagne flex h-7 shrink-0 cursor-wait items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium tracking-[0.01em] opacity-85 whitespace-nowrap sm:h-9 sm:px-3 sm:py-1.5 sm:text-[12px]"
+              >
+                <Shield className="h-3 w-3 shrink-0 animate-pulse text-[#9A6B16] sm:h-3.5 sm:w-3.5" />
+                <span>Verifying…</span>
+              </button>
+            ) : canUnlockShield ? (
+              <a
+                href={whatsappShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleShareForShield}
+                className="btn-champagne flex h-7 shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium tracking-[0.01em] transition active:scale-[0.97] whitespace-nowrap sm:h-9 sm:px-3 sm:py-1.5 sm:text-[12px]"
+              >
+                <Shield className="h-3 w-3 shrink-0 text-[#9A6B16] sm:h-3.5 sm:w-3.5" />
+                <span>
+                  <span className="hidden min-[400px]:inline">Share &amp; </span>Shield
+                </span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={handleShareForShield}
+                className="btn-champagne flex h-7 shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium tracking-[0.01em] opacity-75 transition active:scale-[0.97] whitespace-nowrap sm:h-9 sm:px-3 sm:py-1.5 sm:text-[12px]"
+              >
+                <Shield className="h-3 w-3 shrink-0 text-[#9A6B16] sm:h-3.5 sm:w-3.5" />
+                <span>
+                  <span className="hidden min-[400px]:inline">Share &amp; </span>Shield
+                </span>
+              </button>
+            ))}
 
           <button
             type="button"
             onClick={() => setActiveTab('status')}
-            className={`flex h-9 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium tabular-nums transition active:scale-[0.98] whitespace-nowrap sm:px-3 sm:text-[12.5px] ${
+            className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium tabular-nums transition active:scale-[0.98] whitespace-nowrap sm:h-9 sm:px-3 sm:py-1.5 sm:text-[12.5px] ${
               isTwilightChrome
                 ? 'glass-dark text-white'
                 : 'glass-surface text-[#1A1D24]'
@@ -508,13 +602,17 @@ export default function App() {
             type="button"
             onClick={handleToggleMute}
             aria-label={isMuted ? 'Unmute sound effects' : 'Mute sound effects'}
-            className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 ${
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition active:scale-95 sm:h-9 sm:w-9 ${
               isTwilightChrome
                 ? 'glass-dark text-slate-200 hover:text-white'
                 : 'glass-surface text-[#525B6B] hover:text-[#1A1D24]'
             }`}
           >
-            {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            {isMuted ? (
+              <VolumeX className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+            ) : (
+              <Volume2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+            )}
           </button>
         </div>
       </header>
@@ -563,9 +661,10 @@ export default function App() {
             isRoundFinished={isRoundFinished}
             totalMyBubbles={Math.max(4, myBubbles.length)}
             shieldUsedInRound={session.shieldUsedInRound}
+            isVerifyingShield={isVerifyingShield}
             canUnlockShield={canUnlockShield}
             whatsappShareUrl={whatsappShareUrl}
-            onHomeShieldClick={handleHomeShieldClick}
+            onShareForShield={handleShareForShield}
             isLaunching={isLaunching}
             launchProgress={launchProgress}
             onLaunch={handleLaunchFourBubbles}
@@ -588,7 +687,9 @@ export default function App() {
             myBubbles={myBubbles}
             bubblesPoppedByUser={session.bubblesPoppedByUser}
             shieldUsedInRound={session.shieldUsedInRound}
-            onUnlockGoldenShield={handleUnlockGoldenShield}
+            isVerifyingShield={isVerifyingShield}
+            whatsappShareUrl={whatsappShareUrl}
+            onShareForShield={handleShareForShield}
             onResetRound={handleResetRound}
             syncState={syncState}
             onGoToSky={() => {

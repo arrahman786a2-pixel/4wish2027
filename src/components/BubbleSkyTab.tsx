@@ -16,9 +16,10 @@ interface BubbleSkyTabProps {
   isRoundFinished: boolean;
   totalMyBubbles: number;
   shieldUsedInRound: boolean;
+  isVerifyingShield: boolean;
   canUnlockShield: boolean;
   whatsappShareUrl: string;
-  onHomeShieldClick: () => void;
+  onShareForShield: (e?: React.MouseEvent<HTMLElement>) => void;
   isLaunching: boolean;
   launchProgress: number;
   onLaunch: (messages: string[], category: BubbleCategory, senderName: string) => void;
@@ -136,9 +137,10 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
   isRoundFinished,
   totalMyBubbles,
   shieldUsedInRound,
+  isVerifyingShield,
   canUnlockShield,
   whatsappShareUrl,
-  onHomeShieldClick,
+  onShareForShield,
   isLaunching,
   launchProgress,
   onLaunch,
@@ -877,9 +879,10 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
         isRoundFinished={isRoundFinished}
         totalMyBubbles={totalMyBubbles}
         shieldUsedInRound={shieldUsedInRound}
+        isVerifyingShield={isVerifyingShield}
         canUnlockShield={canUnlockShield}
         whatsappShareUrl={whatsappShareUrl}
-        onHomeShieldClick={onHomeShieldClick}
+        onShareForShield={onShareForShield}
         isLaunching={isLaunching}
         launchProgress={launchProgress}
         onLaunch={onLaunch}

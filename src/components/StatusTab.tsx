@@ -13,7 +13,6 @@ import {
 import type { BubbleCategory, BubbleItem } from '../types';
 import type { CloudSyncState } from '../firebase';
 import { renderStoryCardToCanvas } from '../utils/storyCardCanvas';
-import { soundEngine } from '../utils/soundEngine';
 
 interface StatusTabProps {
   playerName: string;
@@ -21,7 +20,9 @@ interface StatusTabProps {
   myBubbles: BubbleItem[];
   bubblesPoppedByUser: number;
   shieldUsedInRound: boolean;
-  onUnlockGoldenShield: () => boolean;
+  isVerifyingShield: boolean;
+  whatsappShareUrl: string;
+  onShareForShield: (e?: React.MouseEvent<HTMLElement>) => void;
   onResetRound: () => void;
   syncState: CloudSyncState;
   onGoToSky: () => void;
@@ -34,7 +35,9 @@ export const StatusTab: React.FC<StatusTabProps> = ({
   myBubbles,
   bubblesPoppedByUser,
   shieldUsedInRound,
-  onUnlockGoldenShield,
+  isVerifyingShield,
+  whatsappShareUrl,
+  onShareForShield,
   onResetRound,
   syncState,
   onGoToSky,
@@ -89,38 +92,6 @@ export const StatusTab: React.FC<StatusTabProps> = ({
           ? '3 or more bubbles were popped this round — launch a fresh set of 4 or share your score!'
           : 'Tough luck this flight — relaunch your wish bubbles or share your challenge card!'
         : 'Watch your bubbles rise smoothly toward the top edge. Every bubble that passes the top unpopped is permanently saved!';
-
-  const whatsappText = encodeURIComponent(
-    isWinner
-      ? `🎉 ${savedCount}/4 of my 4wish2027 bubbles escaped safely! I beat the Black Hole 4 Challenge! Can your 4 wishes survive 2027? ${
-          typeof window !== 'undefined' ? window.location.href : ''
-        }`
-      : `🫧 I'm playing 4wish2027: Black Hole 4 Challenge! ${savedCount}/4 bubbles saved (${flyingCount} still flying). Can your 4 bubbles survive 2027? ${
-          typeof window !== 'undefined' ? window.location.href : ''
-        }`
-  );
-  const whatsappShareUrl = `https://wa.me/?text=${whatsappText}`;
-
-  const handleShieldClick = () => {
-    if (shieldUsedInRound) {
-      onNotify('🛡️ Golden Shield is already active on your bubble!', 'gold');
-      return;
-    }
-    if (unshieldedFlying.length === 0) {
-      onNotify(
-        isRoundFinished
-          ? 'All 4 bubbles have already finished this flight!'
-          : 'Launch bubbles first or keep at least 1 flying to shield.',
-        'warning'
-      );
-      return;
-    }
-    const unlocked = onUnlockGoldenShield();
-    if (unlocked) {
-      soundEngine.playShieldUnlock();
-      onNotify('🛡️ Golden Shield unlocked! Takes 4 taps to break.', 'gold');
-    }
-  };
 
   const handleSaveImage = () => {
     const canvas = storyCanvasRef.current;
@@ -367,30 +338,45 @@ export const StatusTab: React.FC<StatusTabProps> = ({
             {/* Viral Golden Shield Power-Up CTA */}
             <div className="mt-4 pt-3 border-t border-slate-200/60">
               {shieldUsedInRound ? (
-                <div className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#FFF6E0]/85 border border-amber-300/45 px-4 py-2.5 text-[13px] font-medium text-[#1A1D24]">
-                  <CheckCircle2 className="h-4 w-4 text-[#9A6B16] shrink-0" />
-                  <span>Golden Shield Used in This Flight 🛡️</span>
-                </div>
-              ) : (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="flex min-h-[46px] w-full cursor-default items-center justify-center gap-2 rounded-2xl border border-emerald-300/60 bg-emerald-50/85 px-4 py-2.5 text-[13px] font-medium text-emerald-800"
+                >
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <span>Shielded ✓ — Golden Shield Active</span>
+                </button>
+              ) : isVerifyingShield ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="btn-champagne flex min-h-[46px] w-full cursor-wait items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-center text-[13px] font-medium tracking-[0.01em] opacity-85"
+                >
+                  <Shield className="h-4 w-4 shrink-0 animate-pulse text-[#9A6B16]" />
+                  <span>Verifying WhatsApp Share (6s)…</span>
+                </button>
+              ) : hasLaunched && unshieldedFlying.length > 0 ? (
                 <a
-                  href={hasLaunched && unshieldedFlying.length > 0 ? whatsappShareUrl : undefined}
+                  href={whatsappShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={(e) => {
-                    if (!hasLaunched || unshieldedFlying.length === 0) {
-                      e.preventDefault();
-                    }
-                    handleShieldClick();
-                  }}
-                  className={`btn-champagne flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-center text-[13px] font-medium tracking-[0.01em] transition active:scale-[0.98] ${
-                    hasLaunched && unshieldedFlying.length > 0
-                      ? 'cursor-pointer'
-                      : 'opacity-60 cursor-not-allowed'
-                  }`}
+                  onClick={onShareForShield}
+                  className="btn-champagne flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-center text-[13px] font-medium tracking-[0.01em] transition active:scale-[0.98]"
                 >
                   <Shield className="h-4 w-4 shrink-0 text-[#9A6B16]" />
                   <span>Share on WhatsApp to Unlock Shield 🛡️</span>
                 </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onShareForShield}
+                  className="btn-champagne flex min-h-[46px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-center text-[13px] font-medium tracking-[0.01em] opacity-60 transition"
+                >
+                  <Shield className="h-4 w-4 shrink-0 text-[#9A6B16]" />
+                  <span>Share on WhatsApp to Unlock Shield 🛡️</span>
+                </button>
               )}
               <p className="mt-2 text-center text-[11px] font-normal text-[#525B6B]">
                 Golden Shield protects a flying bubble—it takes 4 taps from other players to break

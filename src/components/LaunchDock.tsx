@@ -13,9 +13,10 @@ interface LaunchDockProps {
   isRoundFinished: boolean;
   totalMyBubbles: number;
   shieldUsedInRound: boolean;
+  isVerifyingShield: boolean;
   canUnlockShield: boolean;
   whatsappShareUrl: string;
-  onHomeShieldClick: () => void;
+  onShareForShield: (e?: React.MouseEvent<HTMLElement>) => void;
   isLaunching: boolean;
   launchProgress: number; // 0..4
   onLaunch: (messages: string[], category: BubbleCategory, senderName: string) => void;
@@ -49,9 +50,10 @@ export const LaunchDock: React.FC<LaunchDockProps> = ({
   isRoundFinished,
   totalMyBubbles,
   shieldUsedInRound,
+  isVerifyingShield,
   canUnlockShield,
   whatsappShareUrl,
-  onHomeShieldClick,
+  onShareForShield,
   isLaunching,
   launchProgress,
   onLaunch,
@@ -119,23 +121,23 @@ export const LaunchDock: React.FC<LaunchDockProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[78px] z-30 flex justify-center px-3 sm:px-4">
-      <div className="pointer-events-auto w-full max-w-[440px] glass-surface-strong rounded-[24px] transition-all duration-200">
+      <div className="pointer-events-auto w-full max-w-[440px] overflow-hidden glass-surface-strong rounded-[24px] transition-all duration-200">
         {/* Compact Header / Collapsed Bar */}
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+        <div className="flex w-full min-w-0 items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-3.5">
           <button
             type="button"
             onClick={onToggleExpanded}
-            className="flex min-h-[40px] flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl px-1"
+            className="flex min-h-[38px] min-w-0 flex-1 items-center gap-2 rounded-xl px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FFF6E0] border border-amber-300/40 text-[#9A6B16]">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-amber-300/40 bg-[#FFF6E0] text-[#9A6B16] sm:h-8 sm:w-8">
               {isLaunching ? (
-                <Sparkles className="h-4 w-4 animate-spin" />
+                <Sparkles className="h-3.5 w-3.5 animate-spin sm:h-4 sm:w-4" />
               ) : (
-                <Rocket className="h-4 w-4" />
+                <Rocket className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               )}
             </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium tracking-[0.01em] text-[#1A1D24]">
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <p className="truncate text-[12.5px] font-medium tracking-[0.01em] text-[#1A1D24] sm:text-[13px]">
                 {isLaunching
                   ? `Launching bubble ${Math.min(launchProgress + 1, 4)} of 4...`
                   : hasActiveRound
@@ -147,7 +149,7 @@ export const LaunchDock: React.FC<LaunchDockProps> = ({
                     : 'Launch Your 4 Bubbles'}
               </p>
               {!isExpanded && (
-                <p className="truncate text-[11px] font-normal text-[#525B6B]">
+                <p className="truncate text-[10.5px] font-normal text-[#525B6B] sm:text-[11px]">
                   {hasActiveRound
                     ? isRoundFinished
                       ? 'Open Status tab for your 9:16 Story Card'
@@ -158,29 +160,58 @@ export const LaunchDock: React.FC<LaunchDockProps> = ({
             </div>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {hasActiveRound && !isLaunching && !isExpanded && (
-              <a
-                href={canUnlockShield ? whatsappShareUrl : undefined}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => {
-                  if (!canUnlockShield) e.preventDefault();
-                  onHomeShieldClick();
-                }}
-                className="btn-champagne flex min-h-[36px] items-center gap-1 rounded-full px-3 text-[11.5px] font-medium tracking-[0.01em] active:scale-[0.98] transition whitespace-nowrap"
-              >
-                <Shield className="h-3.5 w-3.5 text-[#A47218] shrink-0" />
-                <span>{shieldUsedInRound ? 'Shielded 🛡️' : 'Share & Shield 🛡️'}</span>
-              </a>
-            )}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            {hasActiveRound &&
+              !isLaunching &&
+              !isExpanded &&
+              (shieldUsedInRound ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="flex shrink-0 cursor-default items-center gap-1 rounded-full border border-emerald-300/60 bg-emerald-50/90 px-2.5 py-1 text-xs font-medium tracking-[0.01em] text-emerald-800 whitespace-nowrap"
+                >
+                  <Shield className="h-3 w-3 shrink-0 text-emerald-600" />
+                  <span>Shielded ✓</span>
+                </button>
+              ) : isVerifyingShield ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="btn-champagne flex shrink-0 cursor-wait items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium tracking-[0.01em] opacity-85 whitespace-nowrap"
+                >
+                  <Shield className="h-3 w-3 shrink-0 animate-pulse text-[#A47218]" />
+                  <span>Verifying…</span>
+                </button>
+              ) : canUnlockShield ? (
+                <a
+                  href={whatsappShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={onShareForShield}
+                  className="btn-champagne flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium tracking-[0.01em] transition active:scale-[0.98] whitespace-nowrap"
+                >
+                  <Shield className="h-3 w-3 shrink-0 text-[#A47218]" />
+                  <span>Shield</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onShareForShield}
+                  className="btn-champagne flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium tracking-[0.01em] opacity-65 transition active:scale-[0.98] whitespace-nowrap"
+                >
+                  <Shield className="h-3 w-3 shrink-0 text-[#A47218]" />
+                  <span>Shield</span>
+                </button>
+              ))}
             <button
               type="button"
               onClick={onToggleExpanded}
               aria-label={isExpanded ? 'Collapse launch dock' : 'Expand launch dock'}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-[#525B6B] hover:bg-slate-900/5 hover:text-[#1A1D24] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#525B6B] transition hover:bg-slate-900/5 hover:text-[#1A1D24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:h-9 sm:w-9"
             >
-              {isExpanded ? <ChevronDown className="h-5 w-5" /> : <ChevronUp className="h-5 w-5" />}
+              {isExpanded ? <ChevronDown className="h-4 w-4 sm:h-5 sm:w-5" /> : <ChevronUp className="h-4 w-4 sm:h-5 sm:w-5" />}
             </button>
           </div>
         </div>
