@@ -9,7 +9,9 @@ import {
   saveUserSession,
 } from './services/bubbleStore';
 import {
+  MAX_ACTIVE_SKY_BUBBLES,
   activateShieldInFirestore,
+  cleanupExpiredOwnerBubblesInFirestore,
   deleteBubblesFromFirestore,
   isFirebaseConfigured,
   launchBubbleToFirestore,
@@ -118,11 +120,7 @@ export default function App() {
 
           const elapsedSeconds = Math.max(0, (now - item.launchedAt) / 1000);
           if (elapsedSeconds >= 30) {
-            // Flight already finished — do NOT render it, and mark saved: true in Firestore once
-            if (!markedExpiredIdsRef.current.has(item.id)) {
-              markedExpiredIdsRef.current.add(item.id);
-              void markBubbleSavedInFirestore(item.id);
-            }
+            // Flight already finished — ignore locally (never trigger redundant writes for other owners)
             continue;
           }
 
@@ -143,12 +141,13 @@ export default function App() {
           stillFlyingOthers.push(item);
         }
 
+        const cappedOthers = stillFlyingOthers.slice(0, MAX_ACTIVE_SKY_BUBBLES);
         const nextRemoteMap = new Map<string, BubbleItem>();
-        for (const item of stillFlyingOthers) {
+        for (const item of cappedOthers) {
           nextRemoteMap.set(item.id, item);
         }
         prevRemoteSnapshotRef.current = nextRemoteMap;
-        setRemoteBubbles(stillFlyingOthers);
+        setRemoteBubbles(cappedOthers);
       },
       () => {
         setSyncState('permission_denied');
@@ -172,7 +171,7 @@ export default function App() {
           ) {
             if (!markedExpiredIdsRef.current.has(item.id)) {
               markedExpiredIdsRef.current.add(item.id);
-              void markBubbleSavedInFirestore(item.id);
+              void markBubbleSavedInFirestore(item.id, item.ownerId, myPlayerId);
             }
             return { ...item, status: 'saved', saved: true, active: false };
           }
@@ -262,9 +261,13 @@ export default function App() {
       shieldPendingRef.current = false;
       setIsVerifyingShield(false);
 
-      // Clear previous round's bubbles from Firestore if live sync is actively connected
-      if (syncStateRef.current === 'connected' && myBubblesRef.current.length > 0) {
-        void deleteBubblesFromFirestore(myBubblesRef.current.map((b) => b.id));
+      // Clear previous round's bubbles and quietly auto-clean own expired bubbles (>2 min old) in background
+      if (syncStateRef.current === 'connected') {
+        const currentIds = myBubblesRef.current.map((b) => b.id);
+        if (currentIds.length > 0) {
+          void deleteBubblesFromFirestore(currentIds);
+        }
+        void cleanupExpiredOwnerBubblesInFirestore(sessionRef.current.playerId, currentIds);
       }
 
       const nextRoundId = createId('round');
@@ -350,7 +353,7 @@ export default function App() {
         prev.map((b) => (b.id === bubble.id ? { ...b, shieldHits: nextHits } : b))
       );
       if (syncStateRef.current === 'connected') {
-        void recordShieldHitInFirestore(bubble.id, nextHits);
+        recordShieldHitInFirestore(bubble.id, nextHits);
       }
       if (nextHits === 3) {
         showToast('🛡️ Shield hit: 3/4 — 1 tap left!', 'gold');
@@ -402,8 +405,16 @@ export default function App() {
         myBubblesRef.current = updatedMine;
         setMyBubbles(updatedMine);
 
-        if (syncStateRef.current === 'connected') {
-          void markBubbleSavedInFirestore(bubble.id);
+        if (
+          syncStateRef.current === 'connected' &&
+          !markedExpiredIdsRef.current.has(bubble.id)
+        ) {
+          markedExpiredIdsRef.current.add(bubble.id);
+          void markBubbleSavedInFirestore(
+            bubble.id,
+            bubble.ownerId,
+            sessionRef.current.playerId
+          );
         }
 
         const savedCountNow = updatedMine.filter((b) => b.status === 'saved').length;
@@ -435,11 +446,8 @@ export default function App() {
         return;
       }
 
-      // Another player's bubble crossed the top edge unpopped — cleanly exit the live sky
+      // Another player's bubble crossed the top edge — remove locally only (owner handles Firestore write)
       setRemoteBubbles((prev) => prev.filter((b) => b.id !== bubble.id));
-      if (syncStateRef.current === 'connected') {
-        void markBubbleSavedInFirestore(bubble.id);
-      }
     },
     [showToast]
   );
@@ -461,13 +469,16 @@ export default function App() {
     return true;
   }, []);
 
-  const allSkyBubbles = useMemo(
-    () => [
-      ...remoteBubbles.filter((b) => b.status === 'floating' || b.status === 'shielded'),
-      ...myBubbles.filter((b) => b.status === 'floating' || b.status === 'shielded'),
-    ],
-    [remoteBubbles, myBubbles]
-  );
+  const allSkyBubbles = useMemo(() => {
+    const activeMine = myBubbles.filter(
+      (b) => b.status === 'floating' || b.status === 'shielded'
+    );
+    const remainingSlots = Math.max(0, MAX_ACTIVE_SKY_BUBBLES - activeMine.length);
+    const activeOthers = remoteBubbles
+      .filter((b) => b.status === 'floating' || b.status === 'shielded')
+      .slice(0, remainingSlots);
+    return [...activeOthers, ...activeMine];
+  }, [remoteBubbles, myBubbles]);
 
   const savedMyBubblesCount = useMemo(
     () => myBubbles.filter((b) => b.status === 'saved').length,
@@ -764,6 +775,7 @@ export default function App() {
           <CountdownTab
             celebrationActive={celebrationActive}
             onToggleCelebration={setCelebrationActive}
+            onNotify={showToast}
           />
         )}
 

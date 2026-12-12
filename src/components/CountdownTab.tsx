@@ -1,18 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, Sun, PartyPopper } from 'lucide-react';
 import { soundEngine } from '../utils/soundEngine';
+import {
+  getMidnightCountdown,
+  padTwo,
+  type MidnightCountdown,
+} from '../utils/midnightEvent';
+import { GlobalMidnightCard } from './GlobalMidnightCard';
 
 interface CountdownTabProps {
   celebrationActive: boolean;
   onToggleCelebration: (active: boolean) => void;
-}
-
-interface TimeRemaining {
-  days: number;
-  hours: number;
-  minutes: number;
-  seconds: number;
-  isMidnightReached: boolean;
+  onNotify?: (message: string, tone?: 'neutral' | 'gold' | 'warning' | 'emerald') => void;
 }
 
 interface RocketShell {
@@ -56,8 +55,6 @@ interface ConfettiPiece {
   ambient: boolean;
 }
 
-const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0).getTime();
-
 const FIREWORK_PALETTES = [
   ['#FDE047', '#F59E0B', '#FFFBEB'],
   ['#FB7185', '#F43F5E', '#FFE4E6'],
@@ -77,28 +74,12 @@ const CANNON_CONFETTI_COLORS = [
   '#FFFBEB',
 ];
 
-function getTimeRemaining(): TimeRemaining {
-  const diff = TARGET_2027_MS - Date.now();
-  if (diff <= 0) {
-    return { days: 0, hours: 0, minutes: 0, seconds: 0, isMidnightReached: true };
-  }
-  const totalSeconds = Math.floor(diff / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return { days, hours, minutes, seconds, isMidnightReached: false };
-}
-
-function padTwo(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 export const CountdownTab: React.FC<CountdownTabProps> = ({
   celebrationActive,
   onToggleCelebration,
+  onNotify,
 }) => {
-  const [timeLeft, setTimeLeft] = useState<TimeRemaining>(getTimeRemaining);
+  const [timeLeft, setTimeLeft] = useState<MidnightCountdown>(getMidnightCountdown);
   const [cannonRecoil, setCannonRecoil] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -114,7 +95,7 @@ export const CountdownTab: React.FC<CountdownTabProps> = ({
   // Live 1-second countdown tick
   useEffect(() => {
     const update = () => {
-      const next = getTimeRemaining();
+      const next = getMidnightCountdown();
       setTimeLeft(next);
       if (next.isMidnightReached && !celebrationActive) {
         onToggleCelebration(true);
@@ -460,7 +441,7 @@ export const CountdownTab: React.FC<CountdownTabProps> = ({
 
   const handleCelebrationTap = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!showFireworks) return;
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, a')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     launchAerialRocket(e.clientX - rect.left, Math.min(rect.height * 0.45, e.clientY - rect.top));
   };
@@ -476,7 +457,7 @@ export const CountdownTab: React.FC<CountdownTabProps> = ({
     <div
       ref={containerRef}
       onPointerDown={handleCelebrationTap}
-      className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden px-3 pb-24 pt-16 sm:px-6 transition-colors duration-700 ${
+      className={`relative h-full w-full overflow-hidden transition-colors duration-700 ${
         showFireworks
           ? 'bg-gradient-to-b from-[#070B19] via-[#0F172A] to-[#1A162D] cursor-pointer'
           : 'bg-transparent'
@@ -491,8 +472,9 @@ export const CountdownTab: React.FC<CountdownTabProps> = ({
         />
       )}
 
-      {/* Centered Countdown Content */}
-      <div className="relative z-10 flex w-full max-w-3xl flex-col items-center text-center">
+      {/* Scrollable Foreground Layer so Mobile Viewports Never Clip */}
+      <div className="relative z-10 flex h-full w-full flex-col items-center overflow-y-auto px-3 pb-28 pt-16 sm:px-6">
+        <div className="my-auto flex w-full max-w-3xl flex-col items-center py-2 text-center">
         <p
           className={`text-[11px] font-medium tracking-[0.18em] transition-colors duration-500 ${
             showFireworks ? 'text-amber-200' : 'text-[#9A6B16]'
@@ -633,21 +615,30 @@ export const CountdownTab: React.FC<CountdownTabProps> = ({
             )}
           </button>
 
-          {showFireworks && (
-            <button
-              type="button"
-              onClick={() => {
-                fireSideConfettiCannons();
-                launchAerialRocket(sizeRef.current.width * 0.25, sizeRef.current.height * 0.2);
-                launchAerialRocket(sizeRef.current.width * 0.5, sizeRef.current.height * 0.15);
-                launchAerialRocket(sizeRef.current.width * 0.75, sizeRef.current.height * 0.22);
-              }}
-              className="btn-champagne flex h-11 items-center justify-center gap-2 rounded-full px-5 text-[13px] font-medium tracking-[0.015em] active:scale-[0.98] transition whitespace-nowrap"
-            >
-              <PartyPopper className="h-4 w-4 text-[#9A6B16]" />
-              <span>Fire Cannons &amp; Volley</span>
-            </button>
-          )}
+            {showFireworks && (
+              <button
+                type="button"
+                onClick={() => {
+                  fireSideConfettiCannons();
+                  launchAerialRocket(sizeRef.current.width * 0.25, sizeRef.current.height * 0.2);
+                  launchAerialRocket(sizeRef.current.width * 0.5, sizeRef.current.height * 0.15);
+                  launchAerialRocket(sizeRef.current.width * 0.75, sizeRef.current.height * 0.22);
+                }}
+                className="btn-champagne flex h-11 items-center justify-center gap-2 rounded-full px-5 text-[13px] font-medium tracking-[0.015em] active:scale-[0.98] transition whitespace-nowrap"
+              >
+                <PartyPopper className="h-4 w-4 text-[#9A6B16]" />
+                <span>Fire Cannons &amp; Volley</span>
+              </button>
+            )}
+          </div>
+
+          {/* Global Midnight Live Event Banner & Calendar/Invite Card */}
+          <GlobalMidnightCard
+            variant="banner"
+            darkTheme={showFireworks}
+            externalCountdown={timeLeft}
+            onNotify={onNotify}
+          />
         </div>
       </div>
     </div>

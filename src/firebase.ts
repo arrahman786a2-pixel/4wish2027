@@ -26,6 +26,7 @@ import {
   getFirestore,
   collection,
   addDoc,
+  getDocs,
   onSnapshot,
   updateDoc,
   deleteDoc,
@@ -52,6 +53,15 @@ export const firebaseConfig = {
 };
 
 const BUBBLES_COLLECTION = 'bubbles';
+
+/** Only query bubbles launched within the last 45 seconds so late joiners never download old docs */
+export const ACTIVE_BUBBLE_WINDOW_MS = 45_000;
+/** Hard cap on simultaneous active bubbles queried and rendered on screen */
+export const MAX_ACTIVE_SKY_BUBBLES = 25;
+/** Background auto-clean threshold for a user's own expired bubbles */
+export const EXPIRED_CLEANUP_AGE_MS = 2 * 60 * 1000;
+/** Short debounce window to collapse rapid multi-taps on a shielded bubble into minimal writes */
+const SHIELD_HIT_DEBOUNCE_MS = 220;
 
 export type CloudSyncState = 'local' | 'connected' | 'permission_denied';
 
@@ -105,6 +115,123 @@ interface FirestoreBubbleDoc {
   speed?: number;
   speedVariance?: number;
   swayPhase?: number;
+}
+
+/**
+ * Per-bubble write guard (`isUpdating` + debounced shield-hit queue + committed state cache)
+ * so rapid multi-taps or repeated state triggers never waste Firestore `updateDoc` writes.
+ */
+interface BubbleWriteState {
+  isUpdating: boolean;
+  shieldActivated: boolean;
+  popCommitted: boolean;
+  savedCommitted: boolean;
+  committedShieldHits: number;
+  pendingShieldHits: number | null;
+  pendingPop: { poppedBy: string; brokeShield: boolean } | null;
+  debounceTimer: number | null;
+}
+
+const bubbleWriteStates = new Map<string, BubbleWriteState>();
+
+function getOrCreateWriteState(bubbleId: string): BubbleWriteState {
+  let state = bubbleWriteStates.get(bubbleId);
+  if (!state) {
+    // Keep cache bounded during long high-traffic midnight sessions
+    if (bubbleWriteStates.size > 240) {
+      const oldestKey = bubbleWriteStates.keys().next().value;
+      if (oldestKey) {
+        const oldState = bubbleWriteStates.get(oldestKey);
+        if (oldState?.debounceTimer !== null && oldState?.debounceTimer !== undefined) {
+          window.clearTimeout(oldState.debounceTimer);
+        }
+        bubbleWriteStates.delete(oldestKey);
+      }
+    }
+    state = {
+      isUpdating: false,
+      shieldActivated: false,
+      popCommitted: false,
+      savedCommitted: false,
+      committedShieldHits: 0,
+      pendingShieldHits: null,
+      pendingPop: null,
+      debounceTimer: null,
+    };
+    bubbleWriteStates.set(bubbleId, state);
+  }
+  return state;
+}
+
+function clearShieldHitTimer(state: BubbleWriteState) {
+  if (state.debounceTimer !== null) {
+    window.clearTimeout(state.debounceTimer);
+    state.debounceTimer = null;
+  }
+}
+
+async function flushBubbleWriteState(bubbleId: string): Promise<void> {
+  if (!isFirebaseConfigured || !firestoreDb) return;
+  const state = bubbleWriteStates.get(bubbleId);
+  if (!state || state.isUpdating) return;
+
+  // Priority 1: Terminal pop write supersedes any queued intermediate shield hits
+  if (state.pendingPop && !state.popCommitted) {
+    const { poppedBy, brokeShield } = state.pendingPop;
+    state.pendingPop = null;
+    state.pendingShieldHits = null;
+    clearShieldHitTimer(state);
+    state.isUpdating = true;
+    state.popCommitted = true;
+
+    try {
+      const patch: Record<string, unknown> = {
+        popped: true,
+        active: false,
+        poppedBy,
+      };
+      if (brokeShield) {
+        patch.shieldHits = 4;
+      }
+      await updateDoc(doc(firestoreDb, BUBBLES_COLLECTION, bubbleId), patch);
+    } catch {
+      // Handled gracefully in local mode
+    } finally {
+      state.isUpdating = false;
+    }
+    return;
+  }
+
+  // Priority 2: Highest pending shield-hit count (only if strictly greater than last written)
+  if (
+    state.pendingShieldHits !== null &&
+    !state.popCommitted &&
+    !state.savedCommitted &&
+    state.pendingShieldHits > state.committedShieldHits
+  ) {
+    const targetHits = state.pendingShieldHits;
+    state.pendingShieldHits = null;
+    state.isUpdating = true;
+
+    try {
+      await updateDoc(doc(firestoreDb, BUBBLES_COLLECTION, bubbleId), {
+        shieldHits: targetHits,
+      });
+      state.committedShieldHits = Math.max(state.committedShieldHits, targetHits);
+    } catch {
+      // Handled gracefully in local mode
+    } finally {
+      state.isUpdating = false;
+    }
+
+    // If another tap or pop arrived while the write was in flight, flush the latest state once
+    if (
+      state.pendingPop ||
+      (state.pendingShieldHits !== null && state.pendingShieldHits > state.committedShieldHits)
+    ) {
+      void flushBubbleWriteState(bubbleId);
+    }
+  }
 }
 
 /** Deterministic pseudo-random fallback from a Firestore doc ID so all clients place a bubble consistently */
@@ -186,10 +313,10 @@ async function tryAnonymousSignIn(): Promise<void> {
 }
 
 /**
- * Subscribes to all currently active flying bubbles (`popped == false`, `saved == false`,
- * ordered by `launchedAt` descending, `limit(40)`) immediately on initial load without skipping
- * existing documents. Falls back cleanly to a single-field `launchedAt` query if the composite
- * index has not been created yet on the user's Firebase project.
+ * Subscribes ONLY to bubbles launched within the last 45 seconds
+ * (`where('launchedAt', '>=', Date.now() - 45000)`, `orderBy('launchedAt', 'desc')`, `limit(25)`)
+ * so new users joining during heavy midnight traffic never download old/expired bubbles
+ * and mobile devices stay capped at 25 simultaneous active bubbles.
  */
 export function subscribeToLiveBubbles(
   onUpdate: (bubbles: BubbleItem[]) => void,
@@ -202,48 +329,16 @@ export function subscribeToLiveBubbles(
   let unsubSnapshot: Unsubscribe | null = null;
   let cancelled = false;
 
-  const attachFallbackListener = () => {
-    if (cancelled || !firestoreDb) return;
-    const fallbackQuery = query(
-      collection(firestoreDb, BUBBLES_COLLECTION),
-      orderBy('launchedAt', 'desc'),
-      limit(50)
-    );
-
-    unsubSnapshot = onSnapshot(
-      fallbackQuery,
-      (snapshot) => {
-        const items: BubbleItem[] = [];
-        snapshot.forEach((docSnap) => {
-          const mapped = mapDocToBubbleItem(
-            docSnap.id,
-            docSnap.data() as Partial<FirestoreBubbleDoc>
-          );
-          if (mapped && mapped.status !== 'popped' && mapped.status !== 'saved') {
-            items.push(mapped);
-          }
-        });
-        onUpdate(items.slice(0, 40));
-      },
-      (error: FirestoreError) => {
-        console.warn(
-          `[4wish2027] Firestore sync paused (${error.code}): falling back to Local Test Mode.`
-        );
-        onPermissionError?.(error.code);
-      }
-    );
-  };
-
   const startSubscription = async () => {
     await tryAnonymousSignIn();
     if (cancelled || !firestoreDb) return;
 
+    const activeWindowCutoff = Date.now() - ACTIVE_BUBBLE_WINDOW_MS;
     const activeBubblesQuery = query(
       collection(firestoreDb, BUBBLES_COLLECTION),
-      where('popped', '==', false),
-      where('saved', '==', false),
+      where('launchedAt', '>=', activeWindowCutoff),
       orderBy('launchedAt', 'desc'),
-      limit(40)
+      limit(MAX_ACTIVE_SKY_BUBBLES)
     );
 
     unsubSnapshot = onSnapshot(
@@ -255,19 +350,18 @@ export function subscribeToLiveBubbles(
             docSnap.id,
             docSnap.data() as Partial<FirestoreBubbleDoc>
           );
-          if (mapped && mapped.status !== 'popped' && mapped.status !== 'saved') {
+          if (
+            mapped &&
+            mapped.status !== 'popped' &&
+            mapped.status !== 'saved' &&
+            mapped.active !== false
+          ) {
             items.push(mapped);
           }
         });
-        onUpdate(items);
+        onUpdate(items.slice(0, MAX_ACTIVE_SKY_BUBBLES));
       },
       (error: FirestoreError) => {
-        if (error.code === 'failed-precondition') {
-          // Composite index not yet built in user's external Firebase Console — fall back seamlessly
-          unsubSnapshot?.();
-          attachFallbackListener();
-          return;
-        }
         console.warn(
           `[4wish2027] Firestore sync paused (${error.code}): falling back to Local Test Mode. Update Firestore security rules for the "bubbles" collection to enable live multi-user sync.`
         );
@@ -285,9 +379,9 @@ export function subscribeToLiveBubbles(
 }
 
 /**
- * Subscribes to the current player's own bubble documents (`where('ownerId', '==', ownerId)`)
+ * Subscribes to the current player's own bubble documents (`where('ownerId', '==', ownerId)`, bounded by `limit(12)`)
  * so saved and popped statuses remain synced in real time on the Status tab and Story Card
- * even after bubbles exit the active flying sky query.
+ * even after bubbles exit the active 45-second sky window.
  */
 export function subscribeToMyRoundBubbles(
   ownerId: string,
@@ -307,7 +401,8 @@ export function subscribeToMyRoundBubbles(
 
     const myBubblesQuery = query(
       collection(firestoreDb, BUBBLES_COLLECTION),
-      where('ownerId', '==', ownerId)
+      where('ownerId', '==', ownerId),
+      limit(12)
     );
 
     unsubSnapshot = onSnapshot(
@@ -379,38 +474,56 @@ export async function launchBubbleToFirestore(bubble: BubbleItem): Promise<strin
 
 /**
  * Activates the Golden Shield on a surviving bubble document in Firestore.
+ * Guarded by per-bubble `isUpdating` and `shieldActivated` flags so `updateDoc` fires at most once.
  */
 export async function activateShieldInFirestore(bubbleId: string): Promise<void> {
   if (!isFirebaseConfigured || !firestoreDb) return;
+  const state = getOrCreateWriteState(bubbleId);
+  if (state.isUpdating || state.shieldActivated || state.popCommitted || state.savedCommitted) {
+    return;
+  }
+
+  state.isUpdating = true;
+  state.shieldActivated = true;
   try {
     await updateDoc(doc(firestoreDb, BUBBLES_COLLECTION, bubbleId), {
       shielded: true,
       shieldHits: 0,
     });
   } catch {
-    // Handled gracefully in local mode
+    state.shieldActivated = false;
+  } finally {
+    state.isUpdating = false;
   }
 }
 
 /**
- * Increments `shieldHits` (1..3) on another player's shielded bubble in Firestore.
+ * Debounced + `isUpdating`-guarded `shieldHits` update (1..3) on another player's shielded bubble.
+ * Collapses rapid multi-taps so Firestore writes only once per settled hit state (or skips
+ * completely if the 4th pop tap fires within the debounce window).
  */
-export async function recordShieldHitInFirestore(
-  bubbleId: string,
-  nextHits: number
-): Promise<void> {
+export function recordShieldHitInFirestore(bubbleId: string, nextHits: number): void {
   if (!isFirebaseConfigured || !firestoreDb) return;
-  try {
-    await updateDoc(doc(firestoreDb, BUBBLES_COLLECTION, bubbleId), {
-      shieldHits: nextHits,
-    });
-  } catch {
-    // Handled gracefully in local mode
-  }
+  const clampedHits = Math.max(1, Math.min(3, Math.floor(nextHits)));
+  const state = getOrCreateWriteState(bubbleId);
+
+  if (state.popCommitted || state.savedCommitted) return;
+  if (clampedHits <= state.committedShieldHits) return;
+  if (state.pendingShieldHits !== null && clampedHits <= state.pendingShieldHits) return;
+
+  state.pendingShieldHits = clampedHits;
+  clearShieldHitTimer(state);
+
+  state.debounceTimer = window.setTimeout(() => {
+    state.debounceTimer = null;
+    void flushBubbleWriteState(bubbleId);
+  }, SHIELD_HIT_DEBOUNCE_MS);
 }
 
 /**
  * Marks a bubble as popped in Firestore (either unshielded 1-tap or 4th shield-break tap).
+ * Guarded by `isUpdating` + `popCommitted` so rapid double-taps fire `updateDoc` strictly once,
+ * and cancels any queued intermediate `shieldHits` write.
  */
 export async function popBubbleInFirestore(
   bubbleId: string,
@@ -418,27 +531,38 @@ export async function popBubbleInFirestore(
   brokeShield = false
 ): Promise<void> {
   if (!isFirebaseConfigured || !firestoreDb) return;
-  try {
-    const patch: Record<string, unknown> = {
-      popped: true,
-      active: false,
-      poppedBy,
-    };
-    if (brokeShield) {
-      patch.shieldHits = 4;
-    }
-    await updateDoc(doc(firestoreDb, BUBBLES_COLLECTION, bubbleId), patch);
-  } catch {
-    // Handled gracefully in local mode
+  const state = getOrCreateWriteState(bubbleId);
+  if (state.popCommitted || state.pendingPop) return;
+
+  clearShieldHitTimer(state);
+  state.pendingShieldHits = null;
+  state.pendingPop = { poppedBy, brokeShield };
+
+  if (!state.isUpdating) {
+    await flushBubbleWriteState(bubbleId);
   }
 }
 
 /**
- * Marks a bubble as saved (`saved: true, active: false`) in Firestore
- * once it passes completely above the top edge of the screen unpopped.
+ * Marks a bubble as saved (`saved: true, active: false`) in Firestore ONLY for the bubble's owner
+ * (`ownerId === currentUserId`) and strictly once per bubble (guarded by `isUpdating` + `savedCommitted`).
  */
-export async function markBubbleSavedInFirestore(bubbleId: string): Promise<void> {
+export async function markBubbleSavedInFirestore(
+  bubbleId: string,
+  ownerId: string,
+  currentUserId: string
+): Promise<void> {
   if (!isFirebaseConfigured || !firestoreDb) return;
+  // Never trigger duplicate writes from other viewers' screens
+  if (!ownerId || !currentUserId || ownerId !== currentUserId) return;
+
+  const state = getOrCreateWriteState(bubbleId);
+  if (state.isUpdating || state.savedCommitted || state.popCommitted) return;
+
+  clearShieldHitTimer(state);
+  state.isUpdating = true;
+  state.savedCommitted = true;
+
   try {
     await updateDoc(doc(firestoreDb, BUBBLES_COLLECTION, bubbleId), {
       saved: true,
@@ -446,11 +570,13 @@ export async function markBubbleSavedInFirestore(bubbleId: string): Promise<void
     });
   } catch {
     // Handled gracefully in local mode
+  } finally {
+    state.isUpdating = false;
   }
 }
 
 /**
- * Deletes a user's bubble documents from Firestore when resetting a round.
+ * Deletes specific bubble documents from Firestore (e.g. when clearing a previous round).
  */
 export async function deleteBubblesFromFirestore(bubbleIds: string[]): Promise<void> {
   if (!isFirebaseConfigured || !firestoreDb || bubbleIds.length === 0) return;
@@ -460,5 +586,56 @@ export async function deleteBubblesFromFirestore(bubbleIds: string[]): Promise<v
     );
   } catch {
     // Handled gracefully in local mode
+  }
+}
+
+/**
+ * Quietly deletes any of the current user's own expired bubbles older than 2 minutes (`deleteDoc`)
+ * in the background when launching new bubbles so the Firestore collection stays lightweight and fast.
+ */
+export async function cleanupExpiredOwnerBubblesInFirestore(
+  ownerId: string,
+  excludeIds: string[] = [],
+  maxAgeMs = EXPIRED_CLEANUP_AGE_MS
+): Promise<void> {
+  if (!isFirebaseConfigured || !firestoreDb || !ownerId) return;
+
+  try {
+    const excluded = new Set(excludeIds);
+    const cutoff = Date.now() - maxAgeMs;
+    const ownerQuery = query(
+      collection(firestoreDb, BUBBLES_COLLECTION),
+      where('ownerId', '==', ownerId),
+      limit(25)
+    );
+    const snapshot = await getDocs(ownerQuery);
+    const expiredIds: string[] = [];
+
+    snapshot.forEach((docSnap) => {
+      if (excluded.has(docSnap.id)) return;
+      const data = docSnap.data() as Partial<FirestoreBubbleDoc>;
+      const createdAtMs =
+        typeof data.createdAt === 'number'
+          ? data.createdAt
+          : data.createdAt && typeof (data.createdAt as Timestamp).toMillis === 'function'
+            ? (data.createdAt as Timestamp).toMillis()
+            : 0;
+      const launchedAtMs =
+        typeof data.launchedAt === 'number' && Number.isFinite(data.launchedAt)
+          ? data.launchedAt
+          : createdAtMs;
+
+      if (launchedAtMs > 0 && launchedAtMs <= cutoff) {
+        expiredIds.push(docSnap.id);
+      }
+    });
+
+    if (expiredIds.length > 0) {
+      await Promise.all(
+        expiredIds.map((id) => deleteDoc(doc(firestoreDb!, BUBBLES_COLLECTION, id)))
+      );
+    }
+  } catch {
+    // Quiet background cleanup — never interrupt the launch flow
   }
 }

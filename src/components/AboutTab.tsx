@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { computeBlackHoleChain } from '../utils/blackHole4';
 import type { CloudSyncState } from '../firebase';
+import { GlobalMidnightCard } from './GlobalMidnightCard';
 
 interface AboutTabProps {
   onNotify: (message: string, tone?: 'neutral' | 'gold' | 'warning' | 'emerald') => void;
@@ -245,6 +246,11 @@ export const AboutTab: React.FC<AboutTabProps> = ({ onNotify, syncState }) => {
             </div>
           </section>
         </div>
+      </div>
+
+      {/* Subtle Global Midnight Launch Event Invite & Reminder Card */}
+      <div className="mx-auto mt-5 w-full max-w-5xl">
+        <GlobalMidnightCard variant="subtle" onNotify={onNotify} />
       </div>
 
       {/* Minimalist Connection Status Dot (no text label) */}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { BubbleCategory, BubbleItem } from '../types';
+import { MAX_ACTIVE_SKY_BUBBLES } from '../firebase';
 import { soundEngine } from '../utils/soundEngine';
 import { LaunchDock } from './LaunchDock';
 
@@ -162,6 +163,7 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
   const bubblesRef = useRef<BubbleItem[]>(bubbles);
   const physicsMapRef = useRef<Map<string, PhysicsBubble>>(new Map());
   const escapedIdsRef = useRef<Set<string>>(new Set());
+  const locallyPoppedIdsRef = useRef<Set<string>>(new Set());
   const dropletsRef = useRef<SplashDroplet[]>([]);
   const ringsRef = useRef<PopRing[]>([]);
   const microTagsRef = useRef<FloatingMicroTag[]>([]);
@@ -262,22 +264,30 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
     const escapedIds = escapedIdsRef.current;
     const { width, height } = sizeRef.current;
 
-    // Prune escaped IDs for bubbles that have been removed/reset from state
+    // Prune escaped/popped IDs for bubbles that have been removed/reset from state
     const allKnownIds = new Set(bubbles.map((b) => b.id));
     for (const id of Array.from(escapedIds)) {
       if (!allKnownIds.has(id)) {
         escapedIds.delete(id);
       }
     }
+    for (const id of Array.from(locallyPoppedIdsRef.current)) {
+      if (!allKnownIds.has(id)) {
+        locallyPoppedIdsRef.current.delete(id);
+      }
+    }
 
     const activeIds = new Set<string>();
-    const activeBubbles = bubbles.filter(
-      (b) =>
-        (b.status === 'floating' || b.status === 'shielded') &&
-        b.active !== false &&
-        !b.saved &&
-        !escapedIds.has(b.id)
-    );
+    const activeBubbles = bubbles
+      .filter(
+        (b) =>
+          (b.status === 'floating' || b.status === 'shielded') &&
+          b.active !== false &&
+          !b.saved &&
+          !escapedIds.has(b.id) &&
+          !locallyPoppedIdsRef.current.has(b.id)
+      )
+      .slice(0, MAX_ACTIVE_SKY_BUBBLES);
 
     const nowMs = Date.now();
     activeBubbles.forEach((b) => {
@@ -644,13 +654,16 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
       }
 
       const escapedIds = escapedIdsRef.current;
-      const activeBubbles = bubblesRef.current.filter(
-        (b) =>
-          (b.status === 'floating' || b.status === 'shielded') &&
-          b.active !== false &&
-          !b.saved &&
-          !escapedIds.has(b.id)
-      );
+      const activeBubbles = bubblesRef.current
+        .filter(
+          (b) =>
+            (b.status === 'floating' || b.status === 'shielded') &&
+            b.active !== false &&
+            !b.saved &&
+            !escapedIds.has(b.id) &&
+            !locallyPoppedIdsRef.current.has(b.id)
+        )
+        .slice(0, MAX_ACTIVE_SKY_BUBBLES);
       const map = physicsMapRef.current;
 
       const physList: { item: BubbleItem; phys: PhysicsBubble }[] = [];
@@ -806,13 +819,16 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
     const tapX = e.clientX - rect.left;
     const tapY = e.clientY - rect.top;
 
-    const activeBubbles = bubblesRef.current.filter(
-      (b) =>
-        (b.status === 'floating' || b.status === 'shielded') &&
-        b.active !== false &&
-        !b.saved &&
-        !escapedIdsRef.current.has(b.id)
-    );
+    const activeBubbles = bubblesRef.current
+      .filter(
+        (b) =>
+          (b.status === 'floating' || b.status === 'shielded') &&
+          b.active !== false &&
+          !b.saved &&
+          !escapedIdsRef.current.has(b.id) &&
+          !locallyPoppedIdsRef.current.has(b.id)
+      )
+      .slice(0, MAX_ACTIVE_SKY_BUBBLES);
     let hitBubble: BubbleItem | null = null;
     let hitPhys: PhysicsBubble | null = null;
     let bestDist = Infinity;
@@ -855,7 +871,9 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
         return;
       }
 
-      // 4th tap: Shatter Golden Shield & pop the bubble immediately
+      // 4th tap: Shatter Golden Shield & pop the bubble immediately (guarded against double-pops)
+      if (locallyPoppedIdsRef.current.has(hitBubble.id)) return;
+      locallyPoppedIdsRef.current.add(hitBubble.id);
       soundEngine.playShieldShatter();
       soundEngine.playBubblePop();
       spawnSplash(hitPhys.x, hitPhys.y, hitPhys.radius, hitBubble.category, true);
@@ -864,7 +882,9 @@ export const BubbleSkyTab: React.FC<BubbleSkyTabProps> = ({
       return;
     }
 
-    // Normal unshielded other player's bubble pops in 1 tap
+    // Normal unshielded other player's bubble pops in 1 tap (guarded against double-pops)
+    if (locallyPoppedIdsRef.current.has(hitBubble.id)) return;
+    locallyPoppedIdsRef.current.add(hitBubble.id);
     soundEngine.playBubblePop();
     spawnSplash(hitPhys.x, hitPhys.y, hitPhys.radius, hitBubble.category, false);
     physicsMapRef.current.delete(hitBubble.id);
