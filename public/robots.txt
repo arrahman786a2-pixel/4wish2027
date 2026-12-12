@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://4wish2027.vercel.app/sitemap.xml
